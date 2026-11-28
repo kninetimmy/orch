@@ -191,6 +191,19 @@ func TestNamedReviewRiskCLIRequiresBothDecisions(t *testing.T) {
 	if receipt.Name == "" || riskReceipt(t, gh.prBody).Name != "" || gh.mergeAttempts != 0 {
 		t.Fatal("merge ran without a completed audit")
 	}
+	before = gh.mutations
+	ciExceptionInvoke(t, env, "ci", run.CIRequest{SchemaVersion: run.CISchemaVersion, IssueNumber: 1}, ExitError, "protected review receipts")
+	if gh.mutations != before || riskReceipt(t, gh.prBody).Name != "" {
+		t.Fatal("CI completed a partial risk acceptance outside its exact retry")
+	}
+	prBody := gh.prBody
+	editProtectedReceipt(t, &gh.prBody, "review-evidence-2", false)
+	edited, issueBody := gh.prBody, gh.issueBody
+	ciExceptionInvoke(t, env, "merge", req, ExitError, "audit records contradict each other")
+	if gh.mutations != before || gh.prBody != edited || gh.issueBody != issueBody || gh.mergeAttempts != 0 {
+		t.Fatal("exact risk retry bypassed a conflicting protected review receipt")
+	}
+	gh.prBody = prBody
 	gh.checkMergeAttempt = func() {
 		if receipt.CommitOID != gh.head || receipt.Result != "accept-review-risk" ||
 			riskReceipt(t, gh.issueBody) != receipt || riskReceipt(t, gh.prBody) != receipt {
@@ -498,10 +511,10 @@ func TestNamedReviewRiskCLIInvalidatesOldDecision(t *testing.T) {
 			} else {
 				first = riskMergeReport(t, env)
 				if name == "integration repair" {
-					// An issue-only receipt before checkpointing cannot
-					// authorize a submission and does not prevent repair.
-					gh.failMirror = true
-					ciExceptionInvoke(t, env, "merge", riskMergeRequest(t, first), ExitError, "scripted partial mirror failure")
+					// Both receipts exist, but the lost response prevents
+					// a merge checkpoint and does not prevent repair.
+					gh.loseMirrorResponse = true
+					ciExceptionInvoke(t, env, "merge", riskMergeRequest(t, first), ExitError, "scripted lost audit mirror response")
 				} else {
 					gh.failMerge = true
 					ciExceptionInvoke(t, env, "merge", riskMergeRequest(t, first), ExitError, "GitHub branch protection refused merge")

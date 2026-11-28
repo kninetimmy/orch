@@ -37,6 +37,7 @@ type ciExceptionGitHub struct {
 	mutations, mergeAttempts int
 
 	failIssueWrite                 bool
+	loseMirrorResponse             bool
 	omitMergeQueueField            bool
 	queueEnabled, queued           bool
 	autoMerge, directLeavesOpen    bool
@@ -119,6 +120,10 @@ func (g *ciExceptionGitHub) Run(ctx context.Context, cmd execx.Cmd) (execx.Resul
 				g.t.Fatal("attempted to edit a merged PR audit mirror")
 			}
 			g.prBody = string(body)
+			if g.loseMirrorResponse {
+				g.loseMirrorResponse = false
+				return execx.Result{ExitCode: 1, Stderr: "scripted lost audit mirror response"}, nil
+			}
 		}
 		return execx.Result{}, nil
 	case "issue close 1":

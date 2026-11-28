@@ -145,6 +145,11 @@ Neither path implicitly deletes artifacts or completes a run.
 ## Audit, retries and compatibility
 
 The issue is the durable audit home; only an **OPEN** PR receives a mirror.
+The shared writer formerly copied the issue audit over the PR without
+checking protected review receipts. It now refuses if either body's
+review-evidence or named-risk acceptance receipts contradict the other's.
+The manual-CI retry may still reconcile its own one-sided receipt, not a
+conflict in that protected review history.
 Engine-owned `ci-exception-N` and `merged-acknowledgment-N` entries retain the
 run/issue/PR/URL/full head, actor, actual decision time, reason, repair generation,
 statement, full observed CI and engine observation time; acknowledgment also

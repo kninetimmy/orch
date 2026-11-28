@@ -2,8 +2,10 @@ package run
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 
 	"github.com/kninetimmy/orch/internal/ghops"
 	"github.com/kninetimmy/orch/internal/manifest"
@@ -254,9 +256,15 @@ func upsertCapped(existing string, m manifest.Manifest) (string, error) {
 
 // writeManifest applies m to the issue body (the durable audit home) and,
 // when pr is open, mirrors it onto the PR body (the active surface),
-// each under the body cap. A nil pr, or a non-open PR, writes only the
-// issue body.
+// each under the body cap. Protected receipts must agree before either
+// body write. A nil pr, or a non-open PR, writes only the issue body.
 func writeManifest(ctx context.Context, gh *ghops.GH, issue ghops.Issue, pr *ghops.PR, m manifest.Manifest) error {
+	mirror := pr != nil && pr.State == "OPEN"
+	if mirror {
+		if err := checkProtectedReviewMirror(issue, *pr); err != nil {
+			return err
+		}
+	}
 	issueBody, err := upsertCapped(issue.Body, m)
 	if err != nil {
 		return err
@@ -264,7 +272,7 @@ func writeManifest(ctx context.Context, gh *ghops.GH, issue ghops.Issue, pr *gho
 	if err := gh.SetIssueBody(ctx, issue.Number, issueBody); err != nil {
 		return err
 	}
-	if pr != nil && pr.State == "OPEN" {
+	if mirror {
 		prBody, err := upsertCapped(pr.Body, m)
 		if err != nil {
 			return err
@@ -274,4 +282,31 @@ func writeManifest(ctx context.Context, gh *ghops.GH, issue ghops.Issue, pr *gho
 		}
 	}
 	return nil
+}
+
+// Compare the original snapshots: the outgoing review may add a receipt,
+// and ordinary CI snapshots and manual-CI convergence can differ legitimately.
+func checkProtectedReviewMirror(issue ghops.Issue, pr ghops.PR) error {
+	original, err := manifest.Parse(issue.Body)
+	if err != nil {
+		return fmt.Errorf("read issue #%d audit record: %w", issue.Number, err)
+	}
+	mirror, err := manifest.Parse(pr.Body)
+	if err != nil && !errors.Is(err, manifest.ErrNoManifest) {
+		return fmt.Errorf("cannot verify PR #%d audit mirror: %w", pr.Number, err)
+	}
+	if !slices.Equal(protectedReviewReceipts(original), protectedReviewReceipts(mirror)) {
+		return fmt.Errorf("issue #%d and PR #%d disagree on protected review receipts; inspect both audit records before retrying", issue.Number, pr.Number)
+	}
+	return nil
+}
+
+func protectedReviewReceipts(m manifest.Manifest) []manifest.Verification {
+	var receipts []manifest.Verification
+	for _, v := range m.Verifications {
+		if reviewEvidenceNamePattern.MatchString(v.Name) || riskAcceptanceNamePattern.MatchString(v.Name) {
+			receipts = append(receipts, v)
+		}
+	}
+	return receipts
 }
