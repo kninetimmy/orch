@@ -186,6 +186,13 @@ binding; after a GitHub merge without a prior recorded acceptance it blocks
 instead of directing an ordinary merge retry. The named-risk retry requires
 the same recorded decision. See [named review risk acceptance](named-review-risk.md).
 
+Before the pending-merge check, pinned `OPEN` PR repair did not verify
+whether GitHub already had a queued or auto-merge operation. Now all such
+repairs refuse pending or unverified merge state before clearing the pin
+or any acceptance. An idle queue-enabled base does not block repair;
+pre-PR repair is unchanged. If refused, preserve authorization and inspect
+GitHub before trying repair again.
+
 ## Affected structure and preserved behavior
 
 | Element and consumers | Before and after |

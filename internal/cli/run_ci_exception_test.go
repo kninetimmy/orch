@@ -35,6 +35,14 @@ type ciExceptionGitHub struct {
 	mergeOnPRRead            int
 	checkMergeAttempt        func()
 	mutations, mergeAttempts int
+
+	failIssueWrite                 bool
+	omitMergeQueueField            bool
+	queueEnabled, queued           bool
+	autoMerge, directLeavesOpen    bool
+	directMergeState               string
+	directMergeAttempts            int
+	mergeProbes, queueOnMergeProbe int
 }
 
 func (g *ciExceptionGitHub) Run(ctx context.Context, cmd execx.Cmd) (execx.Result, error) {
@@ -54,6 +62,8 @@ func (g *ciExceptionGitHub) Run(ctx context.Context, cmd execx.Cmd) (execx.Resul
 		return execx.Result{}, nil
 	case "repo view --json nameWithOwner,defaultBranchRef,url":
 		out = map[string]any{"nameWithOwner": "o/r", "defaultBranchRef": map[string]string{"name": "main"}, "url": "https://github.com/o/r"}
+	case "api graphql --hostname github.com --method POST --header Content-Type: application/json --input -":
+		return g.mergeGraphQL(cmd.Stdin)
 	case "issue view 1 --json number,state,title,url,labels,body":
 		out = map[string]any{"number": 1, "state": g.issueState, "title": "Fixture", "url": "https://github.com/o/r/issues/1", "labels": []any{}, "body": g.issueBody}
 	case "pr view 10 --json number,state,title,url,headRefName,baseRefName,headRefOid,mergeStateStatus,mergedAt,body":
@@ -87,6 +97,10 @@ func (g *ciExceptionGitHub) Run(ctx context.Context, cmd execx.Cmd) (execx.Resul
 		data, err := json.Marshal([]map[string]string{{"name": "test", "state": checkState, "bucket": g.bucket, "link": "https://checks/test"}})
 		return execx.Result{ExitCode: code, Stdout: string(data)}, err
 	case "issue edit 1 --body-file -", "pr edit 10 --body-file -":
+		if args == "issue edit 1 --body-file -" && g.failIssueWrite {
+			g.failIssueWrite = false
+			return execx.Result{ExitCode: 1, Stderr: "scripted first audit write failure"}, nil
+		}
 		if args == "pr edit 10 --body-file -" && g.failMirror {
 			g.failMirror = false
 			return execx.Result{ExitCode: 1, Stderr: "scripted partial mirror failure"}, nil

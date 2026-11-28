@@ -47,6 +47,17 @@ func repairCalls(t *testing.T, issue state.Issue, head, body string) []execxtest
 	return append(calls, repairPRCall(t, issue, head, body))
 }
 
+func repairReadyCalls(t *testing.T, issue state.Issue, head, body string) []execxtest.Call {
+	t.Helper()
+	calls := repairCalls(t, issue, head, body)
+	// A queue-enabled base is repairable if this PR is not pending.
+	return append(calls, activationGraphQLCall("OrchPRMergeState", fmt.Sprintf(
+		`{"data":{"repository":{"pullRequest":{"id":"PR_fixture","number":10,"url":"https://github.com/o/r/pull/10","state":"OPEN","headRefName":%q,"headRefOid":%q,"baseRefName":"main","isMergeQueueEnabled":true,"isInMergeQueue":false,"autoMergeRequest":null}}}}`, issue.Branch, head),
+		func(t *testing.T, raw json.RawMessage) {
+			checkGraphQLVariables(t, raw, map[string]any{"owner": "o", "repo": "r", "number": float64(10)})
+		}))
+}
+
 func repairHistoryBody(t *testing.T, issue state.Issue, head string) string {
 	t.Helper()
 	m := baseManifest()
@@ -215,7 +226,7 @@ func TestRepairUnchangedPinnedPR(t *testing.T) {
 		!strings.Contains(doc.Issues[0].Reason, "orch run repair") {
 		t.Fatalf("resume unexpectedly authorizes pinned repair: %+v", doc)
 	}
-	result, err := invokeRepair(t, root, requestBytes(t, repairRequest(t, root, head)), repairCalls(t, original, head, body)...)
+	result, err := invokeRepair(t, root, requestBytes(t, repairRequest(t, root, head)), repairReadyCalls(t, original, head, body)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -534,7 +545,7 @@ func TestRepairApprovalContractRejectsOlderEngine(t *testing.T) {
 	root, _, head := repairRepo(t, true)
 	issue := loadRun(t, root).Run.Issues[0]
 	body := repairHistoryBody(t, issue, head)
-	if _, err := invokeRepair(t, root, requestBytes(t, repairRequest(t, root, head)), repairCalls(t, issue, head, body)...); err != nil {
+	if _, err := invokeRepair(t, root, requestBytes(t, repairRequest(t, root, head)), repairReadyCalls(t, issue, head, body)...); err != nil {
 		t.Fatal(err)
 	}
 	before := stateBytes(t, root)
@@ -572,7 +583,7 @@ func TestRepairReviewAuditFailureCannotRepin(t *testing.T) {
 				root, _, head := repairRepo(t, true)
 				issue := loadRun(t, root).Run.Issues[0]
 				body := repairHistoryBody(t, issue, head)
-				if _, err := invokeRepair(t, root, requestBytes(t, repairRequest(t, root, head)), repairCalls(t, issue, head, body)...); err != nil {
+				if _, err := invokeRepair(t, root, requestBytes(t, repairRequest(t, root, head)), repairReadyCalls(t, issue, head, body)...); err != nil {
 					t.Fatal(err)
 				}
 				review := ReviewRequest{SchemaVersion: ReviewSchemaVersion, IssueNumber: 1, RepairNumber: 1, ReviewedHeadOID: head,
@@ -633,13 +644,24 @@ func TestRepairReviewAuditFailureCannotRepin(t *testing.T) {
 				review.Verifications = nil
 				deniedRepairVerb(t, root, Review, requestBytes(t, review), ghAuth(), repairPRCall(t, issue, head, prBody))
 				review.Verifications = []VerificationInput{{Name: "tests", Result: "pass"}}
-				_, posted := runVerbScript(t, root, Review, string(requestBytes(t, review)),
-					ghAuth(), repairPRCall(t, issue, head, prBody), repairIssueCall(t, body), ghSetIssueBodyCall(1), ghSetPRBodyCall(10))
-				if loadRun(t, root).Run.Issues[0].ReviewCycles != wantCycles+1 {
-					t.Fatal("retry reset review-cycle history")
+				retry := []execxtest.Call{ghAuth(), repairPRCall(t, issue, head, prBody), repairIssueCall(t, body)}
+				if target == "PR" {
+					retry = append(retry, ghSetPRBodyCall(10))
 				}
+				_, posted := runVerbScript(t, root, Review, string(requestBytes(t, review)),
+					append(retry, ghSetIssueBodyCall(1), ghSetPRBodyCall(10))...)
+				// An issue-side success is permanent history even when its
+				// mirror failed; only an unused issue-and-PR slot is reused.
+				if target == "PR" {
+					wantCycles++
+				}
+				got = loadRun(t, root).Run.Issues[0]
+				if got.ReviewCycles != wantCycles || got.ReviewAuditPending {
+					t.Fatal("retry did not preserve the actual review history")
+				}
+				audit := posted.StdinAt(len(retry))
 				report := runVerb(t, root, MergeReport, `{"schema_version":1,"issue_number":1}`, ghAuth(),
-					repairPRCall(t, issue, head, posted.StdinAt(3)), ghRollupEmptyCall(10), ghSetStatusCall(1, ghops.StatusNeedsHuman))
+					repairPRCall(t, issue, head, audit), ghRollupEmptyCall(10), ghSetStatusCall(1, ghops.StatusNeedsHuman))
 				if report.HeadOID != head || report.RepairNumber != 1 {
 					t.Fatal("same-head report lost repair pin")
 				}
@@ -651,9 +673,9 @@ func TestRepairReviewAuditFailureCannotRepin(t *testing.T) {
 				stale.RepairNumber = 1
 				deniedRepairVerb(t, root, Repair, requestBytes(t, stale))
 				old.Approval.RepairNumber, old.Approval.ApprovedAt = 1, fixedNow().Add(time.Minute)
-				runVerb(t, root, Merge, string(requestBytes(t, old)), ghAuth(), repairPRCall(t, issue, head, posted.StdinAt(3)),
+				runVerb(t, root, Merge, string(requestBytes(t, old)), ghAuth(), repairPRCall(t, issue, head, audit),
 					ghRollupEmptyCall(10), ghMergePRCall(10, head), ghPRViewCall(10, "MERGED", head),
-					ghSetStatusCall(1, ghops.StatusDelivered), repairIssueCall(t, posted.StdinAt(3)), ghCloseIssueCall(1), ghSetIssueBodyCall(1))
+					ghSetStatusCall(1, ghops.StatusDelivered), repairIssueCall(t, audit), ghCloseIssueCall(1), ghSetIssueBodyCall(1))
 				wantPhase(t, root, 1, state.PhaseMerged)
 			})
 		}
@@ -682,7 +704,7 @@ func TestRepairPrePRRejectsOrphanAndMissingImplementation(t *testing.T) {
 func TestRepairReceiptValidationFailsClosed(t *testing.T) {
 	root, _, head := repairRepo(t, true)
 	issue := loadRun(t, root).Run.Issues[0]
-	if _, err := invokeRepair(t, root, requestBytes(t, repairRequest(t, root, head)), repairCalls(t, issue, head, baseManifestBody(t))...); err != nil {
+	if _, err := invokeRepair(t, root, requestBytes(t, repairRequest(t, root, head)), repairReadyCalls(t, issue, head, baseManifestBody(t))...); err != nil {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func(*state.IntegrationRepair){

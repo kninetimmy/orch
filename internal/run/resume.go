@@ -711,7 +711,11 @@ func reconcileMerged(iss state.Issue, obs issueObservations) outcome {
 		// Row 27.
 		o := outcome{action: ActionKept, phase: state.PhaseMerged, reason: fmt.Sprintf("kept; PR #%d merged", pr.Number)}
 		if obs.issueState == "OPEN" {
-			o.warnings = []string{fmt.Sprintf("issue #%d reads merged but its GitHub issue is still open; re-run `orch run merge` to finish closure", iss.Number)}
+			if iss.ReviewRisk != nil {
+				o.warnings = []string{fmt.Sprintf("issue #%d is recorded merged but its GitHub issue is open; investigate the reopening before cleanup, an exact named-risk merge retry requires a closed issue", iss.Number)}
+			} else {
+				o.warnings = []string{fmt.Sprintf("issue #%d reads merged but its GitHub issue is still open; re-run `orch run merge` to finish closure", iss.Number)}
+			}
 		}
 		return o
 	}

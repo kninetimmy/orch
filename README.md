@@ -1909,6 +1909,11 @@ authenticating a second account or waiving CI. No-risk reviews, including
 ordinary advisories, keep the existing confirmation. See
 [named review risk acceptance](docs/named-review-risk.md).
 
+Before the direct-only check, this also relied on ordinary `gh pr merge`,
+which can defer a merge. Now only the named-risk path requires an immediate
+GitHub merge, pinned by the expected head, and refuses a queue or pending
+auto-merge. Both paths still use a separate GitHub read to confirm the merge.
+
 **A crashed run leaves the Delivery lock held; there is no automatic
 takeover.** `.orchestrator/delivery.lock` is created with `O_EXCL` and
 Orch never steals it on a staleness guess. This remains true for that

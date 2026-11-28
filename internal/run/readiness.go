@@ -239,33 +239,28 @@ func finishReadiness(doc *ReadinessDoc, namedRisk bool) {
 // then the issue record, then the PR mirror, so partial writes must fail closed.
 func readinessReviewEvidence(issue *state.Issue, revision string, m manifest.Manifest) (*manifest.Verification, error) {
 	name := fmt.Sprintf("review-cycle-%d", issue.ReviewCycles)
-	var evidence *manifest.Verification
+	cycles, err := reviewAuditCycles(m, issue.ReviewCycles)
+	if err != nil {
+		return nil, err
+	}
+	evidence := cycles[issue.ReviewCycles]
 	seen := map[string]bool{}
-	cycles := 0
-	for i := range m.Verifications {
-		v := &m.Verifications[i]
-		if reviewCycleNamePattern.MatchString(v.Name) || acceptanceCriterionNamePattern.MatchString(v.Name) {
+	for _, v := range m.Verifications {
+		if acceptanceCriterionNamePattern.MatchString(v.Name) {
 			if seen[v.Name] {
 				return nil, fmt.Errorf("audit evidence is contradictory: duplicate %s", v.Name)
 			}
 			seen[v.Name] = true
 		}
-		if reviewCycleNamePattern.MatchString(v.Name) {
-			n, err := strconv.Atoi(strings.TrimPrefix(v.Name, "review-cycle-"))
-			if err != nil || n <= 0 || n > issue.ReviewCycles || v.Name != fmt.Sprintf("review-cycle-%d", n) {
-				return nil, fmt.Errorf("audit review cycle %s contradicts the recorded cycle count %d", v.Name, issue.ReviewCycles)
-			}
-			cycles++
-		}
-		if v.Name == name {
-			evidence = v
-		}
+	}
+	if issue.ReviewAuditPending {
+		return evidence, fmt.Errorf("review audit was interrupted; record a fresh routed review before relying on it")
 	}
 	if evidence == nil {
 		return nil, fmt.Errorf("review evidence %s is missing from the issue audit record; no reviewed commit is verified", name)
 	}
-	if cycles != issue.ReviewCycles {
-		return evidence, fmt.Errorf("audit review history is incomplete: found %d of %d recorded cycles", cycles, issue.ReviewCycles)
+	if len(cycles) != issue.ReviewCycles {
+		return evidence, fmt.Errorf("audit review history is incomplete: found %d of %d recorded cycles", len(cycles), issue.ReviewCycles)
 	}
 	if !sameWork(issue, approvedWork{objective: m.Objective, acceptanceCriteria: m.AcceptanceCriteria, requiredTests: m.RequiredTests, testsCIDoesNotRun: m.TestsCIDoesNotRun}) ||
 		m.ConfigRevision != revision || issue.Decision == nil || m.Role != issue.Decision.Role || m.Executor != issue.Decision.Executor || m.Reviewer != issue.Decision.Reviewer {

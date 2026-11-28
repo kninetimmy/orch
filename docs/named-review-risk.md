@@ -59,6 +59,55 @@ merge or its closure. Ordinary required CI,
 independent review/evidence, dependencies, issue/run blocks and GitHub
 protection still apply.
 
+## Direct merge only
+
+Before the direct-only check, the named-risk and no-risk paths both called
+`gh pr merge --match-head-commit`. On a queue-required base, that command
+can queue the PR or enable auto-merge even without `--auto`. Now only the
+named-risk path uses the direct GitHub GraphQL `mergePullRequest` mutation
+with the approved `expectedHeadOid`. It checks the exact open PR/head/base
+and requires a known immediately mergeable GitHub state, no queue-required
+base, no queue entry and no auto-merge request. Orch checks before recording
+a new acceptance and again immediately before submission. Missing or
+unverifiable state is a refusal; there is no enqueue, auto-merge, admin
+override or fallback. GitHub still enforces its policies.
+
+**Before and after:** Every submitted merge still needs a separate live PR
+read confirming `MERGED` at the exact pinned head before delivery status,
+issue closure, or a merged phase. This applies to ordinary human, grant,
+manual-CI-approved and named-risk submissions, not just to the direct
+mutation. A successful command or mutation response is not enough. If the
+PR already reads `MERGED` on entry, no command is submitted; the applicable
+exact-head and prior-authorization checks still apply. The distinct
+no-risk acknowledgment only confirms an already-merged reviewed head.
+
+Before the pending-merge check, a pinned `OPEN` PR could enter even
+same-head repair without proving it had no queued or auto-merge operation.
+Now **every** pinned-PR repair (with or without a named risk) refuses pending
+or unverifiable merge state before clearing its existing authorization. An
+idle queue-enabled base alone does not block repair. Pre-PR repair is
+unchanged. Inspect GitHub if it refuses; don't use repair to clear
+authorization or cancel a merge. GitHub observations are not atomic with
+out-of-band actions; repeat the live checks after a change.
+
+## Interrupted review audit
+
+Before, review reserved a cycle number and invalidated the old authorization
+before the first audit write, but a failure before either write left a
+permanent hole. After: it still invalidates first; it also marks the latest
+reservation pending until both writes succeed.
+
+Restore GitHub access, verify the PR is open and stable, and obtain a fresh
+review from the routed independent reviewer with the normal judgments and
+any required evidence. Submit it through `orch run review`. Orch reuses
+only its latest pending slot if both audit bodies agree it was never
+written and all earlier cycle records agree. If the attempt reached the
+issue body, catch up the PR mirror before appending the fresh review, so
+another interruption cannot lose the preceding record. Missing or
+contradictory older history still requires investigation and restoration
+from evidence, not a fabricated review or a request to drop the risk.
+`orch run next` points to this recovery.
+
 ## Interrupted merge and retention
 
 Before any merge attempt, Orch writes the exact risk, human's acceptance and
@@ -78,6 +127,9 @@ merged at the expected head, only the same request with the matching prior
 checkpoint and receipt can finish closure. A missing checkpoint, even with
 an audit entry on GitHub, cannot be supplied or reconstructed after the
 merge. Preserve the run and investigate; do not turn it into an acknowledgment.
+If a delivered issue was reopened after completion, investigate the reopening
+before cleanup; an exact retry of a recorded named-risk merge requires the
+issue to remain closed.
 A new review, changed head or integration repair needs a new report and
 decision. Do not replay the old decision even when the new review names the
 same risk.
@@ -99,20 +151,22 @@ older adapter's ordinary approval cannot silently accept a named risk.
 
 | Element | Before → after and preserved behavior |
 | --- | --- |
-| `ReviewRequest`, `Review`, `bindReviewRisk`; `state.ResidualRisk`, `state.ReviewRisk` | No structured acceptance risk → one optional, nonblocking risk on a valid routed approval of a full head. The reviewer's identity, all judgments and pending execution evidence, repair checks, usage, verdicts and phases still work as before. The current risk is stored only after both review audit writes. |
-| `reviewEvidenceRecord`, `reviewEvidenceReceipt`, `checkReviewEvidenceReceipt`, `readinessReviewEvidence` | Existing evidence-only and execution evidence receipts retain their semantics; any approval with a named risk also writes the full protected receipt. The issue/PR and state must agree. It is not human approval. |
-| `state.Issue`, `Run.validateIssues`, `reviewDigest`, state load/save and status/issue-context projections | Add optional current risk and its acceptance digest, not a new phase or schema. All state readers/writers share risk/head validation, and both new digests use the same complete SHA-256 format. Atomic save, all existing phase/repair/block constraints and ordinary state projections hold. Status/issue-context expose optional data and do not authorize anything. |
+| `ReviewRequest`, `Review`, `bindReviewRisk`; `state.ResidualRisk`, `state.ReviewRisk` | No structured acceptance risk → one optional, nonblocking risk on a valid routed approval of a full head. The reviewer's identity, all judgments and pending execution evidence, repair checks, usage, verdicts and phases still work as before. The current risk is stored only after both review audit writes. The risk ID uses the actual cycle chosen after recovery. |
+| `reviewEvidenceRecord`, `reviewEvidenceReceipt`, `checkReviewEvidenceReceipt`, `readinessReviewEvidence`, `reviewAuditCycles`, `recoverReviewCycle` | Existing evidence-only and execution evidence receipts retain their semantics; any approval with a named risk also writes the full protected receipt. The issue/PR and state must agree. It is not human approval. Before, an unwritten reserved cycle left a gap; after, fresh routed review may reuse only the empty latest reservation. Recorded history and strict current review/evidence/mirror checks remain. Recovery applies to every verdict. |
+| `state.Issue`, `Run.validateIssues`, `reviewDigest`, `ReviewAuditPending`, state load/save and status/issue-context projections | Add optional current risk, acceptance digest and pending-audit marker, not a new phase or schema. All state readers/writers share risk/head and pending-audit validation, and both new digests use the same complete SHA-256 format. Atomic save, all existing phase/repair/block constraints and ordinary state projections hold. Status/issue-context expose optional data and do not authorize anything. |
 | `ContractVersion`, `ExecutionConfig`, plan/activation approval and `checkExecutionConfig` | Contract 4 → 5 for **every** lifecycle verb, resume and execution preflight, not only review or merge. Checkout/repository binding, profile/routing/configuration checks, the effective fingerprint and no-hot-migration rule are unchanged. |
 | `MergeReport`, `MergeReportResult`, `mergeReportResult`, `readRiskReview`, `confirmRiskPR` | Open PR, exact approved live review, no pending evidence, required CI and head pin remain. Named reports additionally reconcile the review audit and bracket it and the CI probe with live PR reads. Only named paths require this added audit check or reject a human CI exception here; no-risk normal and manual reports remain. |
 | `MergeApproval`, `RiskAcceptance`, `RiskAcceptanceStatement`, `checkRiskApproval`, `Merge`, `prepareRiskMerge`, `finishMerge`, `mergeResult`, `MergeResult` | Ordinary approval/pin/head match, GitHub confirmation, closure, status and merge observation remain. Named risks add the bound combined assertion and pre-merge checkpoint. Already-MERGED retries require the exact original request and proof; a completed exact retry does not emit another receipt or redo closure. The result exposes the recorded risk acceptance when present and preserves manual CI audit fields. Only the named gate excludes the grant and manual CI. |
+| `ghops.MergePR`, `MergePRDirect`, `directMergeMutation`, `directMergeTarget`, `CheckDirectMerge`, `readPRMergeState`, `prMergeState`, `prMergeStateQuery`, `CheckNoPendingMerge` | Ordinary submissions keep the existing strategy flags and matching head; named-risk submissions switch to direct-only after a fresh GitHub queue/auto-merge/eligibility check. The expected-head guarantee and separate post-command GitHub confirmation still apply to **all** submissions. Only pinned-PR repair and named-risk merge use the new authenticated probe. |
+| `GH.graphql`, `ActivationRepo.graphql` and its activation callers | The existing explicit-host GraphQL transport is now shared with the direct-path and repair operations. Activation stays node-bound with identical request/response and partial-error handling; validated PR identity, no fallback and no admin/auto-merge/queue mutation apply to the new path. |
 | `riskAcceptanceRecord`, `riskAcceptanceName`, `riskAcceptanceReceipt`, `checkRecordedRiskAcceptance`, `riskAcceptanceNamePattern`, `rejectEngineOwnedNames`, `upsertCapped`, `sameReadinessAudit`, `checkRiskReviewMirror` | All numbered `risk-acceptance-N` names are engine-owned in **both** caller-evidence inputs, not just one receipt or one verb. Risk/evidence receipts survive body rotation in both bodies; other existing detail caps and protected manual CI receipts remain. Mirrors still compare evidence, allowing only a missing current PR receipt on exact pre-checkpoint retry. Manifest schema/render and its non-cryptographic provenance limit are unchanged. |
-| `acknowledgeMerged`, `reconcilePROpen`, `reconcileAwaitingMerge`, `riskMergedWithoutAcceptanceReason`, `applyOutcome` | No-risk acknowledgment and resume reasons/recovery still hold. Named-risk acknowledgment cannot replace acceptance; resume preserves an awaiting-merge exact retry with a prior checkpoint or blocks a merge observed without one. Resume never adopts approval, and head demotion clears the current risk/decision binding without erasing receipts. |
-| `Repair` and `escalateReroute` | Existing authorization, worktree and state rules remain. Repair invalidates the named decision even at the same head; a named review cannot be carried forward with a new routing decision. Fresh review is needed; no existing evidence requirements are weakened. Historical receipts remain. |
-| `nextIssue`, `Readiness`, `finishReadiness`, `riskApprovalGuidance`, existing CLI/MCP read-only consumers | Ordinary guidance unchanged for no risk. Named guidance says both decisions are required; readiness shows the risk only with current review evidence. No inspection supplies acceptance, authority, risk-clearing, grants or GitHub writes. |
+| `acknowledgeMerged`, `reconcilePROpen`, `reconcileAwaitingMerge`, `riskMergedWithoutAcceptanceReason`, `applyOutcome`, `reconcileMerged` | No-risk acknowledgment and resume reasons/recovery still hold. Named-risk acknowledgment cannot replace acceptance; resume preserves an awaiting-merge exact retry with a prior checkpoint or blocks a merge observed without one. Resume never adopts approval, and head demotion clears the current risk/decision binding without erasing receipts. For a reopened delivery with a named risk, resume now says to investigate instead of advising an exact retry that cannot close it. |
+| `Repair` and `escalateReroute` | Existing authorization, worktree and state rules remain. Repair invalidates the named decision even at the same head, but every pinned-PR repair now refuses before clearing authorization if a merge is pending or unverified; pre-PR repair is unchanged. A named review cannot be carried forward with a new routing decision. Fresh review is needed; no existing evidence requirements are weakened. Historical receipts remain. |
+| `nextIssue`, `Readiness`, `finishReadiness`, `riskApprovalGuidance`, existing CLI/MCP read-only consumers | Ordinary guidance is unchanged for no risk except for interrupted audits, which now point to fresh routed review. Named guidance says both decisions are required; readiness shows the risk only with current review evidence and does not preflight direct-merge policy. No inspection supplies acceptance, authority, risk-clearing, grants or GitHub writes. |
 | `runUsage`, Claude/Codex/OpenCode Delivery skills and both reviewer definitions per host, Claude grants guide and repository docs | Source guidance describes the same one human gate with a conditional positive answer; the usual per-host presentation, ordinary advisories, scope rules and permissions remain. The grant and manual CI recovery descriptions retain their before/after limits. No adapter runtime or package changes. |
-| Public CLI fixtures, compatibility and receipt tests, `CheckSelectionWireVersions`, `CheckNamedReviewRiskGuidance`, `statementConstants` and the three host test callers | Add deterministic local-git/scripted-GitHub coverage for normal completion, no-risk compatibility, denied approvals, retry and stale bindings, and cross-host wire/gate instructions. The shared literal check requires every host to use the engine's exact risk-acceptance statement. No pre-existing assertions removed, hosted test operations or provider requests. |
+| Public CLI fixtures, repair/compatibility/receipt tests, `CheckSelectionWireVersions`, `CheckNamedReviewRiskGuidance`, `statementConstants` and the three host test callers | Deterministic local-git/scripted-GitHub coverage retains normal completion, no-risk compatibility, denied approvals, retry and stale bindings; adds deferred/unverified-state refusal, pending same-head repair refusal, independent merge confirmation, and first-write and consecutive audit recovery. Existing repair tests distinguish unused slots from durable issue-side history. The shared literal check still requires every host to use the engine's exact risk-acceptance statement. No hosted test operations or provider requests. |
 
 Unchanged: repair/decision authority, shared run serialization, guards/hooks,
-required CI parser and eligibility, grant budgets, merge strategy and
-`--match-head-commit`, issue-close confirmation, cleanup, completion,
+required CI parser and eligibility, grant budgets, configured merge strategy,
+issue-close confirmation, cleanup, completion,
 dependencies, configuration, release/install and GitHub protections.

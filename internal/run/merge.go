@@ -214,12 +214,18 @@ func Merge(ctx context.Context, env Env, reqJSON []byte) (*MergeResult, error) {
 				return nil, grantStop("%v", err)
 			}
 		}
-		if err := gh.MergePR(ctx, issue.PRNumber, c.cfg.Merge.Strategy, issue.ApprovedHeadOID, ghops.ExplicitConfirmation()); err != nil {
+		if namedRisk {
+			err = gh.MergePRDirect(ctx, pr, c.cfg.Merge.Strategy, ghops.ExplicitConfirmation())
+		} else {
+			err = gh.MergePR(ctx, issue.PRNumber, c.cfg.Merge.Strategy, issue.ApprovedHeadOID, ghops.ExplicitConfirmation())
+		}
+		if err != nil {
 			if req.CIException != nil || namedRisk {
 				return nil, wrapAfterMutation(err) // The acceptance audit was already written.
 			}
 			return nil, err
 		}
+		// No submission path treats a successful command as confirmation.
 		merged, err := gh.PR(ctx, issue.PRNumber)
 		if err != nil {
 			return nil, wrapAfterMutation(err)

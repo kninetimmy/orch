@@ -22,6 +22,7 @@
 package ghops
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -115,6 +116,41 @@ func (g *GH) ghJSON(ctx context.Context, out any, args ...string) error {
 	}
 	if err := json.Unmarshal([]byte(stdout), out); err != nil {
 		return fmt.Errorf("gh %s in %s returned unparsable JSON: %w", args[0], g.root, err)
+	}
+	return nil
+}
+
+// graphql selects the endpoint by hostname and sends variables as JSON on
+// stdin, not as gh field flags or checkout-relative placeholders.
+func (g *GH) graphql(ctx context.Context, host, operation, query string, variables map[string]any, out any) error {
+	where := "GitHub " + operation + " on " + host
+	request, err := json.Marshal(map[string]any{
+		"operationName": operation, "query": query, "variables": variables,
+	})
+	if err != nil {
+		return fmt.Errorf("%s: encode GraphQL request: %w", where, err)
+	}
+	stdout, err := g.ghStdin(ctx, bytes.NewReader(request), "api", "graphql", "--hostname", host,
+		"--method", "POST", "--header", "Content-Type: application/json", "--input", "-")
+	if err != nil {
+		return fmt.Errorf("%s: %w", where, err)
+	}
+	var response struct {
+		Data   json.RawMessage
+		Errors []struct{ Message string }
+	}
+	if err := json.Unmarshal([]byte(stdout), &response); err != nil {
+		return fmt.Errorf("%s: decode GraphQL response: %w", where, err)
+	}
+	// Reject partial data as well as a complete error, even on a zero exit.
+	if len(response.Errors) != 0 {
+		return fmt.Errorf("%s: GraphQL error: %q", where, response.Errors[0].Message)
+	}
+	if len(response.Data) == 0 || bytes.Equal(response.Data, []byte("null")) {
+		return fmt.Errorf("%s: missing GraphQL data", where)
+	}
+	if err := json.Unmarshal(response.Data, out); err != nil {
+		return fmt.Errorf("%s: decode GraphQL data: %w", where, err)
 	}
 	return nil
 }

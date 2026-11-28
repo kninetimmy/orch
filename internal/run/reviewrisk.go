@@ -33,7 +33,7 @@ func riskAcceptanceName(issue *state.Issue) string {
 	return fmt.Sprintf("risk-acceptance-%d", issue.ReviewCycles)
 }
 
-func bindReviewRisk(c *verbCtx, req ReviewRequest, at time.Time) (*state.ReviewRisk, error) {
+func bindReviewRisk(c *verbCtx, req ReviewRequest, cycle int, at time.Time) (*state.ReviewRisk, error) {
 	risk := req.ResidualRisk
 	if risk == nil {
 		return nil, nil
@@ -51,7 +51,7 @@ func bindReviewRisk(c *verbCtx, req ReviewRequest, at time.Time) (*state.ReviewR
 		RunID, HeadOID                       string
 		Issue, PR, ReviewCycle, RepairNumber int
 		Risk                                 state.ResidualRisk
-	}{c.st.Run.ID, req.ReviewedHeadOID, issue.Number, issue.PRNumber, issue.ReviewCycles + 1, req.RepairNumber, *risk})
+	}{c.st.Run.ID, req.ReviewedHeadOID, issue.Number, issue.PRNumber, cycle, req.RepairNumber, *risk})
 	if err != nil {
 		return nil, err
 	}
@@ -239,6 +239,9 @@ func prepareRiskMerge(ctx context.Context, c *verbCtx, gh *ghops.GH, pr ghops.PR
 	}
 	if recorded {
 		return m, nil
+	}
+	if err := gh.CheckDirectMerge(ctx, pr); err != nil {
+		return m, err
 	}
 
 	if receipt == nil {

@@ -68,6 +68,12 @@ or repair again needs evidence for those criteria and fresh independent review.
 An old review cannot pin a newer head under either ordinary or manual-CI
 merge-report. Approval also requires both review audit writes to have succeeded;
 a partial write keeps evidence pending and cannot authorize a merge.
+Before the interrupted-audit recovery, a failed first body write could
+consume a review number with no audit entry. Now restore GitHub access
+and submit a fresh routed review of the stable live head. Only the latest
+reserved cycle missing in both bodies may be reused, after checking earlier
+history; a written issue record is retained even if its mirror lagged.
+Earlier gaps and contradictions still require investigation.
 Integration-repair approval still requires its repair acknowledgment and fresh
 verification; a non-approving report may describe the missing repair evidence.
 Required CI and the human merge gate remain separate from reviewing evidence.

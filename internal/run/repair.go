@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/kninetimmy/orch/internal/ghops"
 	"github.com/kninetimmy/orch/internal/gitops"
 	"github.com/kninetimmy/orch/internal/manifest"
 	"github.com/kninetimmy/orch/internal/metrics"
@@ -115,6 +116,7 @@ func Repair(ctx context.Context, env Env, reqJSON []byte) (*RepairResult, error)
 	if err := checkRepairManifest(issue, m, c.st.Run.Plan.ConfigRevision); err != nil {
 		return nil, err
 	}
+	var pinnedPR *ghops.PR
 	if issue.PRNumber == 0 {
 		pr, err := gh.PRForBranch(ctx, issue.Branch)
 		if err != nil {
@@ -140,6 +142,7 @@ func Repair(ctx context.Context, env Env, reqJSON []byte) (*RepairResult, error)
 		if err := checkRepairManifest(issue, pm, c.st.Run.Plan.ConfigRevision); err != nil {
 			return nil, err
 		}
+		pinnedPR = &pr
 	}
 	git, err := gitops.Open(ctx, env.Runner, env.RepoRoot)
 	if err != nil {
@@ -155,6 +158,9 @@ func Repair(ctx context.Context, env Env, reqJSON []byte) (*RepairResult, error)
 		}
 		if !exists {
 			return nil, fmt.Errorf("registered remote branch %s is missing; preserve artifacts and investigate", issue.Branch)
+		}
+		if err := gh.CheckNoPendingMerge(ctx, *pinnedPR); err != nil {
+			return nil, fmt.Errorf("cannot clear the pinned review/merge authorization for repair: %w", err)
 		}
 	}
 	if issue.PRNumber == 0 {

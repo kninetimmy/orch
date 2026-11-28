@@ -196,6 +196,9 @@ type Issue struct {
 	// Contract v3 fences out engines unaware of these optional v6 fields.
 	ReviewedHeadOID string `json:"reviewed_head_oid,omitempty"`
 	PendingEvidence []int  `json:"pending_evidence,omitempty"`
+	// ReviewAuditPending marks the latest reserved cycle until both audit
+	// writes succeed. It is never evidence of a completed review.
+	ReviewAuditPending bool `json:"review_audit_pending,omitempty"`
 	// The risk is current only after both review audit writes. The digest is
 	// set only after the matching acceptance is audited while the PR is open.
 	// Contract v5 keeps engines unaware of this gate from executing the run.
@@ -383,6 +386,9 @@ func (st *State) validate() error {
 // can be abandoned before its PR ever opened.
 func (r *Run) validateIssues() error {
 	for i, iss := range r.Issues {
+		if iss.ReviewAuditPending && (iss.ReviewCycles < 1 || iss.ReviewedHeadOID != "") {
+			return fmt.Errorf("issue %d: pending review audit cannot hold a verified reviewed head", iss.Number)
+		}
 		if risk := iss.ReviewRisk; risk != nil && (iss.ReviewCycles < 1 || iss.LastReviewVerdict != "approve" ||
 			!fullOID.MatchString(iss.ReviewedHeadOID) || !reviewDigest.MatchString(risk.RiskID)) {
 			return fmt.Errorf("issue %d: invalid named review risk identity or reviewed head", iss.Number)
