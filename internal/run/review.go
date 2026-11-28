@@ -283,7 +283,7 @@ func Review(ctx context.Context, env Env, reqJSON []byte) (*ReviewResult, error)
 	if mirrorLag {
 		// Restore the previous issue-side record before reserving a new
 		// slot, so another interruption cannot strand the older history.
-		body, err := upsertCapped(pr.Body, m)
+		body, err := upsertCapped(pr.Body, prAuditManifest(m))
 		if err != nil {
 			return nil, err
 		}

@@ -479,6 +479,12 @@ engine records that exact decision before step 16; observing GitHub has already
 merged cannot supply a missing decision. Steps 16–22 retain the normal merge,
 closure, cleanup and completion flow.
 
+Before, the named-risk decision was recorded on the issue and the open PR.
+Now its receipt stays on the issue linked from the PR. The engine confirms
+the pinned PR is still open and unchanged, then saves the receipt's local
+checkpoint before submission. A receipt without the checkpoint is audit
+history, not permission or proof of merge.
+
 Before the direct-only check, step 16 used `gh pr merge` for both paths and
 could defer on GitHub's queue. Now named risks require a direct expected-head
 merge and refuse a required queue or existing deferred operation. No-risk

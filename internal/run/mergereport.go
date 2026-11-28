@@ -109,7 +109,7 @@ func MergeReport(ctx context.Context, env Env, reqJSON []byte) (*MergeReportResu
 		if err != nil {
 			return nil, err
 		}
-		if err := checkRiskReviewMirror(pr, m, nil); err != nil {
+		if err := checkRiskReviewMirror(pr, m); err != nil {
 			return nil, err
 		}
 	}

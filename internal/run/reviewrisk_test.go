@@ -2,6 +2,7 @@ package run
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,12 +14,20 @@ func TestNamedRiskAuditSurvivesRotationAndIsEngineOwned(t *testing.T) {
 	if err := rejectEngineOwnedNames([]manifest.Verification{{Name: name}}); !errors.Is(err, ErrBadRequest) {
 		t.Fatalf("caller supplied a numbered review-risk acceptance: %v", err)
 	}
-	receipt := manifest.Verification{Name: name, Result: RiskAcceptanceStatement, Detail: `{"approved_by":"owner","risk":"recovery may need a restart"}`, CommitOID: readinessHead}
+	receipt := manifest.Verification{Name: name, Result: RiskAcceptanceStatement,
+		Detail: `{"approved_by":"owner","risk":"` + strings.Repeat("r", 12000) + `"}`, CommitOID: readinessHead}
+	check := manifest.Verification{Name: "ordinary-test", Result: "pass", Detail: strings.Repeat("x", 20000)}
 	m := baseManifest()
-	m.Verifications = []manifest.Verification{
-		{Name: "ordinary-test", Result: "pass", Detail: strings.Repeat("x", 30000)},
-		receipt,
+	m.Verifications = []manifest.Verification{check, receipt}
+	prBody, err := upsertCapped("PR prose\n", prAuditManifest(m))
+	if err != nil {
+		t.Fatal(err)
 	}
+	prAudit, err := manifest.Parse(prBody)
+	if err != nil || !slices.Equal(prAudit.Verifications, []manifest.Verification{check}) {
+		t.Fatal("issue-only receipt was copied to the PR or consumed its body cap")
+	}
+
 	body, err := upsertCapped("prose\n", m)
 	if err != nil {
 		t.Fatal(err)

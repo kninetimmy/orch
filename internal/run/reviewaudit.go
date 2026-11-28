@@ -84,8 +84,9 @@ func recoverReviewCycle(reserved int, issue manifest.Manifest, prBody string) (c
 	return reserved + 1, lag, nil
 }
 
-// priorReviewAudit projects the append-only review history. Ordinary
-// verification and criterion snapshots can be replaced by the latest review.
+// priorReviewAudit keeps append-only review history, including any stray
+// PR acceptance for the later comparison to reject. Ordinary verification
+// and criterion snapshots can be replaced by the latest review.
 func priorReviewAudit(m manifest.Manifest, interrupted int) manifest.Manifest {
 	cycle := fmt.Sprintf("review-cycle-%d", interrupted)
 	evidence := fmt.Sprintf("review-evidence-%d", interrupted)

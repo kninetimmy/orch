@@ -32,12 +32,12 @@ type ciExceptionGitHub struct {
 	noRequired               bool
 	failMirror, failMerge    bool
 	prReads, changeOnPRRead  int
-	mergeOnPRRead            int
 	checkMergeAttempt        func()
 	mutations, mergeAttempts int
 
 	failIssueWrite                 bool
-	loseMirrorResponse             bool
+	loseIssueResponse              bool
+	afterIssueWrite                func()
 	omitMergeQueueField            bool
 	queueEnabled, queued           bool
 	autoMerge, directLeavesOpen    bool
@@ -73,9 +73,6 @@ func (g *ciExceptionGitHub) Run(ctx context.Context, cmd execx.Cmd) (execx.Resul
 		g.prReads++
 		if g.changeOnPRRead == g.prReads {
 			g.head = strings.Repeat("e", 40)
-		}
-		if g.mergeOnPRRead == g.prReads {
-			g.mergeOutOfBand()
 		}
 		out = map[string]any{"number": 10, "state": g.prState, "title": "Fixture", "url": "https://github.com/o/r/pull/10",
 			"headRefName": g.branch, "baseRefName": "main", "headRefOid": g.head, "mergeStateStatus": "CLEAN", "mergedAt": g.mergedAt, "body": g.prBody}
@@ -115,15 +112,19 @@ func (g *ciExceptionGitHub) Run(ctx context.Context, cmd execx.Cmd) (execx.Resul
 		g.mutations++
 		if cmd.Args[0] == "issue" {
 			g.issueBody = string(body)
+			if after := g.afterIssueWrite; after != nil {
+				g.afterIssueWrite = nil
+				after()
+			}
+			if g.loseIssueResponse {
+				g.loseIssueResponse = false
+				return execx.Result{ExitCode: 1, Stderr: "scripted lost issue audit response"}, nil
+			}
 		} else {
 			if g.prState != "OPEN" {
 				g.t.Fatal("attempted to edit a merged PR audit mirror")
 			}
 			g.prBody = string(body)
-			if g.loseMirrorResponse {
-				g.loseMirrorResponse = false
-				return execx.Result{ExitCode: 1, Stderr: "scripted lost audit mirror response"}, nil
-			}
 		}
 		return execx.Result{}, nil
 	case "issue close 1":

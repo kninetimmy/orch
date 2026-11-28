@@ -1904,8 +1904,10 @@ Before named review risks, an ordinary affirmative answer approved only the
 merge. In current source, if the independent reviewer explicitly names one
 residual risk in an otherwise valid approval, the existing gate asks the
 human to accept that specific risk **and** approve the exact reviewed commit
-in one answer. Orch records both before attempting the merge, without
-authenticating a second account or waiving CI. No-risk reviews, including
+in one answer. Before, Orch recorded that decision on both the issue and
+PR. Now it records both assertions on the linked issue and checkpoints
+the receipt locally before attempting the merge, without authenticating
+a second account or waiving CI. No-risk reviews, including
 ordinary advisories, keep the existing confirmation. See
 [named review risk acceptance](docs/named-review-risk.md).
 

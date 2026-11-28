@@ -224,7 +224,7 @@ func readIssueManifest(ctx context.Context, gh *ghops.GH, number int) (ghops.Iss
 // receipts now retain their complete decisions and CI snapshots.
 // Before #528 review details were all eligible; numbered review-evidence
 // receipts now also retain every judgment/reason and execution artifact identity.
-// Named risk decisions likewise retain their full numbered receipts.
+// Named risk decisions retain their full numbered receipts on the issue.
 // If the remaining body will not fit it fails closed naming
 // GitHub's hard limit and the offending size.
 func upsertCapped(existing string, m manifest.Manifest) (string, error) {
@@ -254,6 +254,15 @@ func upsertCapped(existing string, m manifest.Manifest) (string, error) {
 	return "", fmt.Errorf("%w: rendered body is %d characters after dropping every verification detail; GitHub rejects bodies over %d", ErrBodyTooLarge, len(body), githubBodyLimit)
 }
 
+// prAuditManifest is the projection of the durable issue record onto its PR.
+// Never apply it to a snapshot read from the PR: a stray acceptance must fail comparison.
+func prAuditManifest(m manifest.Manifest) manifest.Manifest {
+	m.Verifications = slices.DeleteFunc(slices.Clone(m.Verifications), func(v manifest.Verification) bool {
+		return riskAcceptanceNamePattern.MatchString(v.Name)
+	})
+	return m
+}
+
 // writeManifest applies m to the issue body (the durable audit home) and,
 // when pr is open, mirrors it onto the PR body (the active surface),
 // each under the body cap. Protected receipts must agree before either
@@ -273,7 +282,7 @@ func writeManifest(ctx context.Context, gh *ghops.GH, issue ghops.Issue, pr *gho
 		return err
 	}
 	if mirror {
-		prBody, err := upsertCapped(pr.Body, m)
+		prBody, err := upsertCapped(pr.Body, prAuditManifest(m))
 		if err != nil {
 			return err
 		}
@@ -284,8 +293,8 @@ func writeManifest(ctx context.Context, gh *ghops.GH, issue ghops.Issue, pr *gho
 	return nil
 }
 
-// Compare the original snapshots: the outgoing review may add a receipt,
-// and ordinary CI snapshots and manual-CI convergence can differ legitimately.
+// Compare the original snapshots, projecting only the issue side. An outgoing
+// review may add evidence, and ordinary CI or manual-CI receipts can differ.
 func checkProtectedReviewMirror(issue ghops.Issue, pr ghops.PR) error {
 	original, err := manifest.Parse(issue.Body)
 	if err != nil {
@@ -295,7 +304,7 @@ func checkProtectedReviewMirror(issue ghops.Issue, pr ghops.PR) error {
 	if err != nil && !errors.Is(err, manifest.ErrNoManifest) {
 		return fmt.Errorf("cannot verify PR #%d audit mirror: %w", pr.Number, err)
 	}
-	if !slices.Equal(protectedReviewReceipts(original), protectedReviewReceipts(mirror)) {
+	if !slices.Equal(protectedReviewReceipts(prAuditManifest(original)), protectedReviewReceipts(mirror)) {
 		return fmt.Errorf("issue #%d and PR #%d disagree on protected review receipts; inspect both audit records before retrying", issue.Number, pr.Number)
 	}
 	return nil

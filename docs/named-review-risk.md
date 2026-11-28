@@ -104,22 +104,26 @@ preconditions.
 Before, the shared writer used by CI polling, fresh review, rerouting and
 manual-CI recording did not check the open PR's protected history itself.
 For example, CI could copy a changed issue receipt over the PR's original.
-Now the writer compares the full existing
-`review-evidence-N` and `risk-acceptance-N` receipts in the two snapshots
-before writing either body. This covers every numbered receipt, including
-older reviews and issues without a current named risk. Differences in any
-field, a receipt missing from one side, or an unreadable audit mirror stop
-the write. An open PR without a managed record can still receive its
-first mirror when there are no protected receipts to reconcile.
+The next version checked both `review-evidence-N` and `risk-acceptance-N`
+on both sides. If a write landed only on the issue and the exact retry
+became stale, that left no way for routine CI or review to proceed.
+Now acceptance is issue-only. The
+shared writer still compares **every** `review-evidence-N` receipt in full
+before writing either body, including older cycles and issues without a
+current named risk. It refuses changes, missing copies and an unreadable
+mirror. It also refuses any stray `risk-acceptance-N` on the PR, even an
+exact copy, without removing it. An open PR without a managed record can
+still receive its first mirror when there is no protected review evidence
+to reconcile.
 
 This is a history check, not a merge or review decision. Ordinary
 `required-ci` and criterion snapshots can still change, and the specific
 manual-CI receipt retry still converges. Without an open PR, the writer
-still updates only the issue. A one-sided protected receipt from a real
-interruption needs the applicable recovery below, not CI polling or an
-unrelated audit write. If the review or decision is no longer current,
-preserve both records and investigate with the Architect using retained
-evidence, rather than choosing one body as authoritative.
+still updates only the issue. A one-sided review-evidence receipt from an
+interrupted review still needs the review recovery below, not CI polling.
+An issue-only acceptance is normal audit history, not an incomplete mirror
+or permission. Investigate unrelated tampering with the Architect rather
+than repeatedly retrying or choosing one copy of review evidence.
 
 ## Interrupted review audit
 
@@ -137,39 +141,48 @@ issue body, catch up the PR mirror before appending the fresh review, so
 another interruption cannot lose the preceding record. Missing or
 contradictory older history still requires investigation and restoration
 from evidence, not a fabricated review or a request to drop the risk.
-`review-evidence-N` and `risk-acceptance-N` are full protected receipts:
-before, a one-cycle mirror lag could hide a difference in those older
-receipts. Now both archives must agree on the older cycle rows and those
-receipts before either body is changed. Only the latest interrupted review
-rows may be absent from the mirror; ordinary replaceable review snapshots
-can still differ.
+Before the protected-history check, a one-cycle mirror lag could hide
+differences in older receipts. Recovery still requires matching older
+cycle rows and full `review-evidence-N` receipts before either body is
+changed. It used to compare acceptance receipts too; now it excludes
+issue-only acceptances and refuses a stray PR-side acceptance. Only the
+latest interrupted review rows may be absent from the mirror; ordinary
+replaceable review snapshots can still differ.
 `orch run next` points to this recovery.
 
 ## Interrupted merge and retention
 
-Before any merge attempt, Orch writes the exact risk, human's acceptance and
-approval, full head, decision time and audit time to the issue and open PR.
-Only after both writes and a subsequent observation of that PR as still open
-does it save the receipt's digest locally. The audit entry
-`risk-acceptance-<review cycle>` survives normal body-limit rotation and
-remains on the issue after completion. Both the review receipt and acceptance
-retain their full contents or fail closed if the body cannot fit them.
+Before, Orch wrote the exact risk, human's acceptance and approval, full
+head, decision time and audit time to both the issue and open PR before saving
+the receipt's digest locally. Now it records those same fields only on the
+GitHub issue linked from the PR. Look there for `risk-acceptance-N`, where
+`N` is the review cycle. After the existing preflight, Orch writes that
+row once (or reuses the exact recorded row without a write), confirms the
+PR is still open at the pinned head with its body unchanged, and saves the
+same local checkpoint before submitting the direct merge. The issue's
+acceptance survives body-limit rotation and remains after completion; it
+does not count against the PR's body limit. Protected review evidence
+still keeps its full contents in both bodies or fails the body limit.
 
 Keep the exact request until the merge is complete. If interrupted, inspect
-with `orch resume --dry-run`, then retry only that recorded decision for the
-still-current review/head/repair. If the request may still be in flight,
-preserve the run and wait for a reliable live observation. An interrupted
-issue-first audit alone can be completed on an open PR using the exact
-original request while it is still current. Ordinary writes cannot
-complete the partial acceptance if a new head or repair makes the decision
-stale. Open-PR retries recheck CI and direct eligibility and
-never duplicate the receipt. If you cannot reconcile the result or the
-same head remains ineligible, preserve the run and investigate with the
-Architect instead of clearing the checkpoint. If GitHub already shows the PR
-merged at the expected head, only the same request with the matching prior
-checkpoint and receipt can finish closure. A missing checkpoint, even with
-an audit entry on GitHub, cannot be supplied or reconstructed after the
-merge. Preserve the run and investigate; do not turn it into an acknowledgment.
+with `orch resume --dry-run`. On the still-current open PR, retry with the
+same request: a write that never landed can append the row, a write that
+landed is reused, and a different decision for that cycle is refused. An
+unused row says only that the decision was recorded; it cannot reconstruct
+human approval or prove submission or merge. If the request is lost before
+the checkpoint, use the existing repair or moved-head resume path when
+eligible, then get a fresh routed review, report and decision. The old
+receipt remains as history and does not block CI or review.
+
+After the checkpoint, a direct request may still be in flight. Preserve
+the run and wait for a reliable live observation. Open-PR retries require
+the exact request and recheck CI and direct eligibility. If you cannot
+reconcile the result or the same head remains ineligible, investigate with
+the Architect rather than clearing the checkpoint. If GitHub already shows
+the PR merged at the expected head, only the same request with the matching
+prior checkpoint and issue receipt can finish closure. A missing
+checkpoint, even with an audit entry on GitHub, cannot be supplied or
+reconstructed after the merge. Do not turn it into an acknowledgment.
 If a delivered issue was reopened after completion, investigate the reopening
 before cleanup; an exact retry of a recorded named-risk merge requires the
 issue to remain closed.
@@ -195,22 +208,22 @@ older adapter's ordinary approval cannot silently accept a named risk.
 | Element | Before → after and preserved behavior |
 | --- | --- |
 | `ReviewRequest`, `Review`, `bindReviewRisk`; `state.ResidualRisk`, `state.ReviewRisk` | No structured acceptance risk → one optional, nonblocking risk on a valid routed approval of a full head. The reviewer's identity, all judgments and pending execution evidence, repair checks, usage, verdicts and phases still work as before. The current risk is stored only after both review audit writes. The risk ID uses the actual cycle chosen after recovery. |
-| `reviewEvidenceRecord`, `reviewEvidenceReceipt`, `checkReviewEvidenceReceipt`, `readinessReviewEvidence`, `reviewAuditCycles`, `recoverReviewCycle`, `priorReviewAudit` | Existing evidence-only and execution evidence receipts retain their semantics; any approval with a named risk also writes the full protected receipt. The issue/PR and state must agree. It is not human approval. Before, an unwritten reserved cycle left a gap; a fresh routed review can now reuse only the empty latest reservation. Catch-up of an issue-first write formerly compared older cycle rows only; it now also requires matching protected review-evidence and risk-acceptance receipts. Strict current review/evidence/mirror checks remain. Recovery applies to every verdict. |
+| `reviewEvidenceRecord`, `reviewEvidenceReceipt`, `checkReviewEvidenceReceipt`, `readinessReviewEvidence`, `reviewAuditCycles`, `recoverReviewCycle`, `priorReviewAudit` | Existing evidence-only and execution evidence receipts retain their semantics; any approval with a named risk also writes the full protected review receipt. Both copies and state must agree; this is not human approval. Before, an unwritten reserved cycle left a gap; a fresh routed review can now reuse only the empty latest reservation. After adding protected-history checks, issue-first catch-up compared older cycle rows plus both receipt kinds. Now it still compares the older cycles and full review evidence, ignores issue-only acceptances, and refuses stray PR acceptances. These rules apply to every verdict; strict current review/evidence/mirror checks remain. |
 | `state.Issue`, `Run.validateIssues`, `reviewDigest`, `ReviewAuditPending`, state load/save and status/issue-context projections | Add optional current risk, acceptance digest and pending-audit marker, not a new phase or schema. All state readers/writers share risk/head and pending-audit validation, and both new digests use the same complete SHA-256 format. Atomic save, all existing phase/repair/block constraints and ordinary state projections hold. Status/issue-context expose optional data and do not authorize anything. |
 | `ContractVersion`, `ExecutionConfig`, plan/activation approval and `checkExecutionConfig` | Contract 4 → 5 for **every** lifecycle verb, resume and execution preflight, not only review or merge. Checkout/repository binding, profile/routing/configuration checks, the effective fingerprint and no-hot-migration rule are unchanged. |
-| `MergeReport`, `MergeReportResult`, `mergeReportResult`, `readRiskReview`, `confirmRiskPR` | Open PR, exact approved live review, no pending evidence, required CI and head pin remain. Named reports additionally reconcile the review audit and bracket it and the CI probe with live PR reads. Only named paths require this added audit check or reject a human CI exception here; no-risk normal and manual reports remain. |
-| `MergeApproval`, `RiskAcceptance`, `RiskAcceptanceStatement`, `checkRiskApproval`, `Merge`, `prepareRiskMerge`, `riskMergeRetryGuidance`, `finishMerge`, `mergeResult`, `MergeResult` | Ordinary approval/pin/head match, GitHub confirmation, closure, status and merge observation remain. Named risks add the bound combined assertion and pre-merge checkpoint. A direct error leaves its outcome unconfirmed; keep the existing checkpoint. Already-MERGED retries require the exact original request and proof; a completed exact retry does not emit another receipt or redo closure. The result exposes the recorded risk acceptance when present and preserves manual CI audit fields. Only the named gate excludes the grant and manual CI. |
+| `MergeReport`, `MergeReportResult`, `mergeReportResult`, `readRiskReview`, `checkRiskReviewMirror`, `confirmRiskPR` | Open PR, exact approved live review, no pending evidence, required CI and head pin remain. Named reports still compare the review audit and bracket it and the CI probe with live PR reads. Before, the comparison required both acceptance copies except on an exact partial retry. Now it compares the issue without acceptance rows to the actual PR; there is no partial-acceptance exception. Only named paths require the named audit check or reject a human CI exception here; ordinary and manual no-risk reports remain. |
+| `MergeApproval`, `RiskAcceptance`, `RiskAcceptanceStatement`, `checkRiskApproval`, `Merge`, `prepareRiskMerge`, `riskMergeRetryGuidance`, `finishMerge`, `mergeResult`, `MergeResult` | Named risks add the bound combined assertion and pre-merge checkpoint. Before, submission needed both receipt writes; now it needs the full issue receipt, an unchanged open PR at the pinned head, and the same durable checkpoint. An exact retry does not rewrite the receipt, and a changed decision is refused. A direct error remains unconfirmed. Already-MERGED retries still require the exact request and matching prior checkpoint and issue receipt. A completed repeat does not redo closure. Ordinary approval/pin/head checks, GitHub confirmation, status, closure and merge observations remain. The result still exposes the issue acceptance and retains manual CI audit fields. Only the named gate excludes the grant and manual CI. |
 | `ghops.MergePR`, `MergePRDirect`, `directMergeMutation`, `directMergeTarget`, `CheckDirectMerge`, `readPRMergeState`, `prMergeState`, `prMergeStateQuery`, `CheckNoPendingMerge` | Ordinary submissions keep the existing strategy flags and matching head; named-risk submissions switch to direct-only after a fresh GitHub queue/auto-merge/eligibility check. The expected-head guarantee and separate post-command GitHub confirmation still apply to **all** submissions. Only pinned-PR repair and named-risk merge use the new authenticated probe. |
 | `GH.graphql`, `ActivationRepo.graphql` and its activation callers | The existing explicit-host GraphQL transport is now shared with the direct-path and repair operations. Activation stays node-bound with identical request/response and partial-error handling; validated PR identity, no fallback and no admin/auto-merge/queue mutation apply to the new path. |
-| `riskAcceptanceRecord`, `riskAcceptanceName`, `riskAcceptanceReceipt`, `checkRecordedRiskAcceptance`, `riskAcceptanceNamePattern`, `rejectEngineOwnedNames`, `upsertCapped`, `sameReadinessAudit`, `checkRiskReviewMirror` | All numbered `risk-acceptance-N` names are engine-owned in **both** caller-evidence inputs, not just one receipt or one verb. Risk/evidence receipts survive body rotation in both bodies; other existing detail caps and protected manual CI receipts remain. Mirrors still compare evidence, allowing only a missing current PR receipt on exact pre-checkpoint retry. Manifest schema/render and its non-cryptographic provenance limit are unchanged. |
-| `writeManifest`, `checkProtectedReviewMirror`, `protectedReviewReceipts` | Before, routine writes mirrored the issue's record even over conflicting protected receipts. Now **every** caller with an open PR checks the original snapshots for equal, complete review-evidence and risk-acceptance histories before either body write. Ordinary snapshots, manual-CI receipts, body caps, prose outside the managed region and issue-only writes are unchanged. The explicit pending-review catch-up and exact risk retry bypass this shared writer only for the known current delta, under their own existing checks. |
-| `CI` and ordinary `Review` | CI still replaces the `required-ci` singleton and converges an interrupted CI-only write. Fresh review still appends its new cycle and relevant receipt after reserving the cycle. Neither can repair or overwrite existing one-sided or conflicting protected receipts. A review refused by this guard writes neither body nor authorization; the pending cycle remains subject to normal recovery checks. |
-| `escalateReroute`, `recordManualCI`, `observeManualCI` | Rerouting keeps its state/role update order and applies the same guard to its audit writes. Manual CI still reconciles only its own receipt difference and keeps its stricter prerequisites; it does not waive the shared guard for review evidence or risk acceptance. Issue-only closed/merged handling is unchanged. |
-| `acknowledgeMerged`, `reconcilePROpen`, `reconcileAwaitingMerge`, `riskMergedWithoutAcceptanceReason`, `applyOutcome`, `reconcileMerged` | No-risk acknowledgment and resume reasons/recovery still hold. Named-risk acknowledgment cannot replace acceptance; resume preserves an awaiting-merge exact retry with a prior checkpoint or blocks a merge observed without one. It now directs that retry even when the checkpointed PR is open. Resume never adopts approval, and head demotion clears the current risk/decision binding without erasing receipts. Reopened named-risk deliveries still need investigation instead of a retry that cannot close them. |
-| `Repair` and `escalateReroute` | Existing authorization, worktree and state rules remain. Eligible repair invalidates the named decision even at the same head. Every pinned-PR repair refuses pending or unverifiable queue/auto-merge state, and now additionally refuses at a named-risk checkpoint even if the PR appears idle. Pre-PR repair is unchanged. A named review cannot be carried forward with a new routing decision. Fresh review is needed; no existing evidence requirements are weakened. Historical receipts remain. |
-| `nextIssue`, `Readiness`, `finishReadiness`, `riskApprovalGuidance`, existing CLI/MCP read-only consumers | Ordinary guidance is unchanged for no risk except for interrupted audits, which point to fresh routed review. Named guidance requires both decisions, or the exact recorded request instead of fresh approval/repair when checkpointed. Readiness shows the risk only with current review evidence and does not preflight direct-merge policy. No inspection supplies acceptance, authority, risk-clearing, grants or GitHub writes. |
+| `riskAcceptanceRecord`, `riskAcceptanceName`, `riskAcceptanceReceipt`, `checkRecordedRiskAcceptance`, `riskAcceptanceNamePattern`, `rejectEngineOwnedNames`, `upsertCapped` | All numbered `risk-acceptance-N` names remain engine-owned in **both** caller-evidence inputs, not just one receipt or one verb. Before, both copies consumed body space; now the linked issue alone retains the full acceptance, and the PR limit does not count it. Only the issue receipt is read against the existing digest. Both copies of review evidence, protected manual CI details and ordinary rotation remain. Manifest schema/render and its non-cryptographic provenance limit are unchanged. |
+| `prAuditManifest`, `writeManifest`, `checkProtectedReviewMirror`, `protectedReviewReceipts`, `sameReadinessAudit`, `PROpen` | Before, mirroring could overwrite protected history, then the guard required matching copies of both kinds. Now **every** audit PR rendering path (creation, routine writes, review catch-up and manual-CI body-limit preflight) uses one projection without acceptances. Issue-vs-PR checks project only the issue; they never hide a stray PR receipt. All routine open-PR writers still require equal full review-evidence receipts before either body write. Ordinary snapshots, manual-CI receipts, prose outside the managed region, caps and issue-only writes are unchanged. |
+| `CI` and ordinary `Review` | CI still replaces `required-ci` and converges a CI-only interruption. Fresh review still reserves then appends the cycle and relevant evidence; pending review recovery still catches up only its known interrupted delta. Issue-only acceptances no longer obstruct these paths or get mirrored. A stray PR acceptance or conflicting dual evidence refuses body writes; the pending cycle remains subject to normal recovery checks. |
+| `escalateReroute`, `recordManualCI`, `observeManualCI` | Rerouting keeps its state/role order and uses the same guard and projection. Manual CI still reconciles only its own receipt difference; its comparison and size preflight use the projected issue record without weakening the review-evidence check or ignoring stray PR acceptances. Issue-only closed/merged handling is unchanged. |
+| `acknowledgeMerged`, `reconcilePROpen`, `reconcileAwaitingMerge`, `riskMergedWithoutAcceptanceReason`, `applyOutcome`, `reconcileMerged` | No-risk acknowledgment and resume reasons/recovery still hold. Named-risk acknowledgment cannot replace acceptance; resume preserves an awaiting-merge exact retry with a prior checkpoint or blocks a merge observed without one. It directs that retry even when the checkpointed PR is open. Resume never adopts approval, and head demotion still clears the current risk/decision binding. The remaining issue-only receipt no longer blocks new CI and review. Reopened named-risk deliveries still need investigation instead of a retry that cannot close them. |
+| `Repair` and `escalateReroute` | Existing authorization, worktree and state rules remain. Eligible repair invalidates the named decision even at the same head; now the surviving issue-only receipt does not obstruct CI or fresh review afterward. Every pinned-PR repair still refuses pending or unverifiable queue/auto-merge state or a named-risk checkpoint even if the PR appears idle. Pre-PR repair is unchanged. A named review cannot be carried forward with a new routing decision. Fresh review is needed; no existing evidence requirements are weakened. Historical receipts remain. |
+| `nextIssue`, `Readiness`, `finishReadiness`, `riskApprovalGuidance`, existing CLI/MCP read-only consumers | Ordinary guidance is unchanged for no risk except for interrupted audits, which point to fresh routed review. Named guidance requires both decisions, or the exact recorded request instead of fresh approval/repair when checkpointed. Readiness still shows a risk only with current dual review evidence; it formerly compared acceptance receipts as well, now it expects them only on the issue and rejects a stray PR copy. It does not preflight direct-merge policy. No inspection supplies acceptance, authority, risk-clearing, grants or GitHub writes. |
 | `runUsage`, Claude/Codex/OpenCode Delivery skills and both reviewer definitions per host, Claude grants guide and repository docs | Source guidance describes the same one human gate with a conditional positive answer; the usual per-host presentation, ordinary advisories, scope rules and permissions remain. The grant and manual CI recovery descriptions retain their before/after limits. No adapter runtime or package changes. |
-| Public CLI fixtures, repair/compatibility/receipt tests, `CheckSelectionWireVersions`, `CheckNamedReviewRiskGuidance`, `statementConstants` and the three host test callers | Deterministic local-git/scripted-GitHub coverage retains normal completion, no-risk compatibility, denied approvals, retry, stale bindings, deferred/unverified/pending operations, independent confirmation, and first-write and consecutive audit recovery. New fixtures cover a lost direct response, repair refusal and exact closure, and older receipt drift refused without writes. Routine CI and fresh review refuse conflicting protected history; ordinary CI convergence, explicit review and risk retries, and manual-CI convergence still pass. Same-head repair still invalidates earlier decisions when no checkpoint was created. Existing repair tests distinguish unused slots from durable issue-side history. The shared literal check still requires every host to use the engine's exact risk-acceptance statement. No hosted test operations or provider requests. |
+| Public CLI fixtures, repair/compatibility/receipt tests, `CheckSelectionWireVersions`, `CheckNamedReviewRiskGuidance`, `statementConstants` and the three host test callers | Deterministic local Git and scripted GitHub still cover normal completion, no-risk behavior, denials, deferred/unverified/pending operations, independent confirmation and interrupted reviews. Receipt fixtures now exercise lost issue responses, exact reuse, changed decisions, failed checkpoint saves, pre-checkpoint PR changes, tampered checkpointed rows, and repair/head drift followed by new CI and review. Stray PR acceptances and changed or missing review evidence are refused; manual CI still converges, and the issue acceptance does not use PR body capacity. Possible in-flight submission still blocks same-head repair; confirmed exact closure still differs from an out-of-band merge with no checkpoint. The shared literal check still requires every host's exact acceptance statement. No hosted test operations or provider requests. |
 
 Unchanged: repair/decision authority, shared run serialization, guards/hooks,
 required CI parser and eligibility, grant budgets, configured merge strategy,

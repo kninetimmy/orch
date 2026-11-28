@@ -674,6 +674,11 @@ review adds the risk to its readiness preview and the guidance requires one
 explicit acceptance and human merge approval. Neither inspection records
 either decision, waives CI or allows a grant for that gate. No-risk guidance
 and inspection schemas are unchanged. See [named review risks](named-review-risk.md).
+Before the acceptance became issue-only, readiness compared its two copies.
+It now compares the issue without those rows to the actual PR. Historical
+acceptance on the linked issue is not a mismatch or permission. Any
+acceptance on the PR is a mismatch; protected review evidence must still
+agree in full.
 
 ### External read probes and limits
 

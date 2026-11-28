@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -124,15 +123,10 @@ func readRiskReview(ctx context.Context, c *verbCtx, gh *ghops.GH, pr ghops.PR) 
 	return iss, m, nil
 }
 
-func checkRiskReviewMirror(pr ghops.PR, m manifest.Manifest, partial *manifest.Verification) error {
+func checkRiskReviewMirror(pr ghops.PR, m manifest.Manifest) error {
 	mirror, err := manifest.Parse(pr.Body)
 	if err != nil {
 		return err
-	}
-	// An interrupted issue-first write may leave only this exact current
-	// receipt missing from the PR. Historical receipts are still compared.
-	if partial != nil && !slices.ContainsFunc(mirror.Verifications, func(v manifest.Verification) bool { return v.Name == partial.Name }) {
-		m.Verifications = slices.DeleteFunc(slices.Clone(m.Verifications), func(v manifest.Verification) bool { return v.Name == partial.Name })
 	}
 	if !sameReadinessAudit(m, mirror) {
 		return fmt.Errorf("%w: issue and PR audit records contradict each other", ErrReviewStale)
@@ -189,8 +183,8 @@ func checkRecordedRiskAcceptance(issue *state.Issue, receipt *manifest.Verificat
 }
 
 // prepareRiskMerge permits an exact retry, never a new acceptance for a PR
-// already observed merged. The local digest checkpoints the full remote
-// receipt only after both durable audit writes and a subsequent OPEN read.
+// already observed merged. The local digest checkpoints the issue receipt
+// only after it is durable and the PR is confirmed still OPEN and unchanged.
 func prepareRiskMerge(ctx context.Context, c *verbCtx, gh *ghops.GH, pr ghops.PR, approval MergeApproval) (manifest.Manifest, error) {
 	issue := c.issue()
 	iss, m, err := readRiskReview(ctx, c, gh, pr)
@@ -222,11 +216,7 @@ func prepareRiskMerge(ctx context.Context, c *verbCtx, gh *ghops.GH, pr ghops.PR
 		return m, nil
 	}
 
-	var partial *manifest.Verification
-	if !recorded {
-		partial = receipt
-	}
-	if err := checkRiskReviewMirror(pr, m, partial); err != nil {
+	if err := checkRiskReviewMirror(pr, m); err != nil {
 		return m, err
 	}
 	summary, err := gh.RequiredCI(ctx, issue.PRNumber)
@@ -246,7 +236,8 @@ func prepareRiskMerge(ctx context.Context, c *verbCtx, gh *ghops.GH, pr ghops.PR
 		return m, err
 	}
 
-	if receipt == nil {
+	newReceipt := receipt == nil
+	if newReceipt {
 		receipt = &manifest.Verification{Name: riskAcceptanceName(issue), Result: RiskAcceptanceStatement,
 			Detail: string(detail), CommitOID: pr.HeadRefOid, At: c.env.nowStamp()}
 		m.Verifications = append(m.Verifications, *receipt)
@@ -255,25 +246,15 @@ func prepareRiskMerge(ctx context.Context, c *verbCtx, gh *ghops.GH, pr ghops.PR
 	if err != nil {
 		return m, err
 	}
-	issueBody, err := upsertCapped(iss.Body, m)
-	if err != nil {
-		return m, err
-	}
-	prBody, err := upsertCapped(pr.Body, m)
-	if err != nil {
-		return m, err
-	}
-	if issueBody != iss.Body {
+	if newReceipt {
+		issueBody, err := upsertCapped(iss.Body, m)
+		if err != nil {
+			return m, err
+		}
 		if err := gh.SetIssueBody(ctx, issue.Number, issueBody); err != nil {
 			return m, wrapAfterMutation(err)
 		}
 	}
-	if prBody != pr.Body {
-		if err := gh.SetPRBody(ctx, pr.Number, prBody); err != nil {
-			return m, wrapAfterMutation(err)
-		}
-	}
-	pr.Body = prBody
 	if err := confirmRiskPR(ctx, gh, pr); err != nil {
 		return m, wrapAfterMutation(err)
 	}

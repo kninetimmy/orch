@@ -182,9 +182,16 @@ Before named risks, those manual recovery paths applied to every otherwise
 eligible review. Now they are no-risk only. For a named risk, eligible repair
 clears the previous review binding even when the head did not move.
 Resume still never invents authorization: after head drift it clears the
-binding; after a GitHub merge without a prior recorded acceptance it blocks
-instead of directing an ordinary merge retry. The named-risk retry requires
-the same recorded decision. See [named review risk acceptance](named-review-risk.md).
+binding; after a GitHub merge without the prior acceptance checkpoint it
+blocks instead of directing an ordinary merge retry. The named-risk retry
+requires the same recorded decision. See [named review risk acceptance](named-review-risk.md).
+
+Before, an interrupted acceptance mirror could leave a receipt only on
+the issue, which then blocked CI and review even after repair or head
+demotion. Now the issue is the only audit home for that receipt. Before
+the checkpoint, an eligible repair or normal moved-head resume can still
+invalidate the old decision; the receipt remains as history and does not
+block the new review.
 
 Before the pending-merge check, pinned `OPEN` PR repair did not verify
 whether GitHub already had a queued or auto-merge operation. Now all such

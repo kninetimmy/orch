@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -150,6 +151,19 @@ func riskReceipt(t *testing.T, body string) manifest.Verification {
 	return receipt
 }
 
+func recordUncheckpointedRisk(t *testing.T, env Env, gh *ciExceptionGitHub, req run.MergeRequest) manifest.Verification {
+	t.Helper()
+	pr, mutations := gh.prBody, gh.mutations
+	gh.loseIssueResponse = true
+	ciExceptionInvoke(t, env, "merge", req, ExitError, "scripted lost issue audit response")
+	receipt := riskReceipt(t, gh.issueBody)
+	if receipt.Name == "" || gh.prBody != pr || gh.mutations != mutations+1 || gh.mergeAttempts != 0 ||
+		ciExceptionState(t, env.RepoRoot).Run.Issues[0].RiskAcceptanceDigest != "" {
+		t.Fatal("fixture did not leave only an issue receipt and no checkpoint or submission")
+	}
+	return receipt
+}
+
 func riskReadiness(t *testing.T, env Env) run.ReadinessDoc {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
@@ -185,29 +199,39 @@ func TestNamedReviewRiskCLIRequiresBothDecisions(t *testing.T) {
 		t.Fatal("merge confirmation without risk acceptance changed GitHub")
 	}
 
-	gh.failMirror = true
-	ciExceptionInvoke(t, env, "merge", req, ExitError, "scripted partial mirror failure")
-	receipt := riskReceipt(t, gh.issueBody)
-	if receipt.Name == "" || riskReceipt(t, gh.prBody).Name != "" || gh.mergeAttempts != 0 {
-		t.Fatal("merge ran without a completed audit")
+	prBody, originalIssueBody := gh.prBody, gh.issueBody
+	gh.failIssueWrite = true
+	ciExceptionInvoke(t, env, "merge", req, ExitError, "scripted first audit write failure")
+	if gh.mutations != before || gh.issueBody != originalIssueBody || gh.prBody != prBody ||
+		gh.mergeAttempts != 0 || ciExceptionState(t, env.RepoRoot).Run.Issues[0].RiskAcceptanceDigest != "" {
+		t.Fatal("a failed first issue write created a receipt, checkpoint or submission")
 	}
+	receipt := recordUncheckpointedRisk(t, env, gh, req)
+	issueBody := gh.issueBody
 	before = gh.mutations
-	ciExceptionInvoke(t, env, "ci", run.CIRequest{SchemaVersion: run.CISchemaVersion, IssueNumber: 1}, ExitError, "protected review receipts")
-	if gh.mutations != before || riskReceipt(t, gh.prBody).Name != "" {
-		t.Fatal("CI completed a partial risk acceptance outside its exact retry")
+	for _, change := range []func(*run.MergeApproval){
+		func(a *run.MergeApproval) { a.ApprovedBy = "different-fixture-owner" },
+		func(a *run.MergeApproval) { a.ApprovedAt = a.ApprovedAt.Add(time.Nanosecond) },
+	} {
+		changed := req
+		change(&changed.Approval)
+		ciExceptionInvoke(t, env, "merge", changed, ExitError, "exact recorded named review risk acceptance")
 	}
-	prBody := gh.prBody
+	if gh.mutations != before || gh.issueBody != issueBody || gh.prBody != prBody || gh.mergeAttempts != 0 {
+		t.Fatal("a changed answer or decision time rewrote the issue receipt or attempted a merge")
+	}
 	editProtectedReceipt(t, &gh.prBody, "review-evidence-2", false)
-	edited, issueBody := gh.prBody, gh.issueBody
+	edited := gh.prBody
 	ciExceptionInvoke(t, env, "merge", req, ExitError, "audit records contradict each other")
 	if gh.mutations != before || gh.prBody != edited || gh.issueBody != issueBody || gh.mergeAttempts != 0 {
 		t.Fatal("exact risk retry bypassed a conflicting protected review receipt")
 	}
 	gh.prBody = prBody
 	gh.checkMergeAttempt = func() {
+		issue := ciExceptionState(t, env.RepoRoot).Run.Issues[0]
 		if receipt.CommitOID != gh.head || receipt.Result != "accept-review-risk" ||
-			riskReceipt(t, gh.issueBody) != receipt || riskReceipt(t, gh.prBody) != receipt {
-			t.Fatal("a merge was attempted before both bodies held the original receipt")
+			gh.issueBody != issueBody || gh.prBody != prBody || gh.mutations != before || issue.RiskAcceptanceDigest == "" {
+			t.Fatal("a merge was attempted without the original issue receipt and checkpoint, or rewrote a body")
 		}
 		var record struct {
 			Approval run.MergeApproval
@@ -221,6 +245,22 @@ func TestNamedReviewRiskCLIRequiresBothDecisions(t *testing.T) {
 	gh.failMerge = true
 	ciExceptionInvoke(t, env, "merge", req, ExitError, "GitHub branch protection refused merge")
 	gh.failMerge = false
+	t.Log("first issue write failed; exact retry recorded once despite a lost response, rejected changed approvals, then reused the issue receipt without a body write")
+
+	changeObservation := func(m *manifest.Manifest) {
+		for i := range m.Verifications {
+			if m.Verifications[i] == receipt {
+				m.Verifications[i].At = "2026-01-01T00:00:00Z"
+			}
+		}
+	}
+	editRiskFixtureAudit(t, &gh.issueBody, changeObservation)
+	tampered := gh.issueBody
+	ciExceptionInvoke(t, env, "merge", req, ExitError, "audit differs from the recorded decision")
+	if gh.mergeAttempts != 1 || gh.mutations != before || gh.issueBody != tampered || gh.prBody != prBody {
+		t.Fatal("changed checkpointed receipt permitted submission or was overwritten")
+	}
+	gh.issueBody = issueBody
 	gh.failRead = "issue close 1"
 	ciExceptionInvoke(t, env, "merge", req, ExitError, "scripted authentication/transport failure")
 	gh.failRead = ""
@@ -237,6 +277,14 @@ func TestNamedReviewRiskCLIRequiresBothDecisions(t *testing.T) {
 	if gh.mutations != before {
 		t.Fatal("different approval mutated the already-merged PR or issue")
 	}
+	beforeClosure := gh.issueBody
+	editRiskFixtureAudit(t, &gh.issueBody, changeObservation)
+	tampered = gh.issueBody
+	ciExceptionInvoke(t, env, "merge", req, ExitError, "audit differs from the recorded decision")
+	if gh.issueState != "OPEN" || gh.mutations != before || gh.issueBody != tampered || gh.prBody != prBody {
+		t.Fatal("changed checkpointed receipt permitted closure or was overwritten")
+	}
+	gh.issueBody = beforeClosure
 	out := ciExceptionInvoke(t, env, "merge", req, ExitOK, "")
 	if !bytes.Contains(out, []byte(receipt.Name)) || gh.mergeAttempts != 2 || gh.issueState != "CLOSED" {
 		t.Fatalf("exact retry did not complete ordinary closure: %s", out)
@@ -246,6 +294,7 @@ func TestNamedReviewRiskCLIRequiresBothDecisions(t *testing.T) {
 	if gh.mergeAttempts != 2 || gh.directMergeAttempts != 2 || gh.mutations != before || riskReceipt(t, gh.issueBody) != receipt {
 		t.Fatal("exact repeat after completion attempted a merge, mutated GitHub or duplicated the acceptance")
 	}
+	t.Log("changed checkpointed issue receipt blocked submission and closure; exact retry confirmed closure after the original receipt was restored")
 	completeRiskFixture(t, env, gh)
 }
 
@@ -404,11 +453,13 @@ func TestNamedReviewRiskCLIRejectsAlreadyMergedWithoutPriorAcceptance(t *testing
 			gh.bucket = "pass"
 			req := riskMergeRequest(t, riskMergeReport(t, env))
 			if name == "during audit" {
-				// GitHub races the reread after both writes. Both bodies now
-				// hold the exact receipt, but the attempt was not checkpointed.
-				gh.mergeOnPRRead = gh.prReads + 3
+				// GitHub merges out of band after the issue write but
+				// before the confirmation and checkpoint.
+				prBody := gh.prBody
+				gh.afterIssueWrite = gh.mergeOutOfBand
 				ciExceptionInvoke(t, env, "merge", req, ExitError, "changed during named-risk checks")
-				if riskReceipt(t, gh.issueBody).Name == "" || riskReceipt(t, gh.prBody).Name == "" {
+				if riskReceipt(t, gh.issueBody).Name == "" || gh.prBody != prBody ||
+					ciExceptionState(t, env.RepoRoot).Run.Issues[0].RiskAcceptanceDigest != "" {
 					t.Fatal("fixture did not exercise an interrupted pre-attempt audit")
 				}
 			} else {
@@ -500,31 +551,30 @@ func TestNamedReviewRiskCLIDoesNotBypassOtherGates(t *testing.T) {
 }
 
 func TestNamedReviewRiskCLIInvalidatesOldDecision(t *testing.T) {
-	for _, name := range []string{"same head fresh review", "new head", "integration repair"} {
+	for _, name := range []string{"same head fresh review", "new head", "integration repair", "new head after checkpoint"} {
 		t.Run(name, func(t *testing.T) {
 			env, gh := ciExceptionFixture(t)
 			nameReviewRisk(t, env, gh)
 			gh.bucket = "pass"
 			var first run.MergeReportResult
+			var history manifest.Verification
 			if name == "same head fresh review" {
 				first = *riskReadiness(t, env).MergeReport.Preview
 			} else {
 				first = riskMergeReport(t, env)
-				if name == "integration repair" {
-					// Both receipts exist, but the lost response prevents
-					// a merge checkpoint and does not prevent repair.
-					gh.loseMirrorResponse = true
-					ciExceptionInvoke(t, env, "merge", riskMergeRequest(t, first), ExitError, "scripted lost audit mirror response")
-				} else {
+				if name == "new head after checkpoint" {
 					gh.failMerge = true
 					ciExceptionInvoke(t, env, "merge", riskMergeRequest(t, first), ExitError, "GitHub branch protection refused merge")
 					gh.failMerge = false
+					history = riskReceipt(t, gh.issueBody)
+				} else {
+					history = recordUncheckpointedRisk(t, env, gh, riskMergeRequest(t, first))
 				}
 			}
 			old := riskMergeRequest(t, first)
 			review := namedRiskReview(t, env, gh)
 			switch name {
-			case "new head":
+			case "new head", "new head after checkpoint":
 				issue := ciExceptionState(t, env.RepoRoot).Run.Issues[0]
 				wt := filepath.Join(env.RepoRoot, filepath.FromSlash(issue.Worktree))
 				mcpWrite(t, filepath.Join(wt, "feature.txt"), []byte("new implementation\n"))
@@ -537,6 +587,10 @@ func TestNamedReviewRiskCLIInvalidatesOldDecision(t *testing.T) {
 					t.Fatal("preview attached an earlier risk to a different head")
 				}
 				ciExceptionInvoke(t, env, "resume", nil, ExitOK, "")
+				if issue := ciExceptionState(t, env.RepoRoot).Run.Issues[0]; issue.Phase != state.PhaseInReview ||
+					issue.ApprovedHeadOID != "" || issue.RiskAcceptanceDigest != "" || issue.ReviewRisk != nil {
+					t.Fatal("resume did not invalidate the former head's authorization")
+				}
 				review.ReviewedHeadOID = gh.head
 			case "integration repair":
 				ciExceptionInvoke(t, env, "repair", run.RepairRequest{SchemaVersion: 1, IssueNumber: 1,
@@ -546,6 +600,9 @@ func TestNamedReviewRiskCLIInvalidatesOldDecision(t *testing.T) {
 				review.RepairNumber = 1
 				review.Verifications = []run.VerificationInput{{Name: "repair check", Result: "pass"}}
 			}
+			if history.Name != "" {
+				ciExceptionInvoke(t, env, "ci", run.CIRequest{SchemaVersion: run.CISchemaVersion, IssueNumber: 1}, ExitOK, "")
+			}
 			ciExceptionInvoke(t, env, "review", review, ExitOK, "")
 			report := riskMergeReport(t, env)
 			req := riskMergeRequest(t, report)
@@ -554,12 +611,19 @@ func TestNamedReviewRiskCLIInvalidatesOldDecision(t *testing.T) {
 			}
 			replayed := req
 			replayed.Approval.RiskAcceptance = old.Approval.RiskAcceptance
-			before := gh.mergeAttempts
+			before, mutations := gh.mergeAttempts, gh.mutations
+			ciExceptionInvoke(t, env, "merge", old, ExitError, "current report's risk_id")
 			ciExceptionInvoke(t, env, "merge", replayed, ExitError, "current report's risk_id")
-			if gh.mergeAttempts != before {
+			if gh.mergeAttempts != before || gh.mutations != mutations {
 				t.Fatal("a prior acceptance authorized the new review")
 			}
 			ciExceptionInvoke(t, env, "merge", req, ExitOK, "")
+			if history.Name != "" {
+				if !slices.Contains(ciExceptionManifest(t, gh.issueBody).Verifications, history) || riskReceipt(t, gh.prBody).Name != "" {
+					t.Fatal("the stale decision was lost from the issue or copied to the PR")
+				}
+				t.Log("after a recorded issue receipt and stale authorization, CI, fresh review and merge report succeeded; only the new decision could merge")
+			}
 		})
 	}
 }

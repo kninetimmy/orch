@@ -198,7 +198,7 @@ func recordManualCI(ctx context.Context, c *verbCtx, gh *ghops.GH, iss ghops.Iss
 		return nil, err
 	}
 	if pr.State == "OPEN" {
-		if _, err := upsertCapped(pr.Body, m); err != nil {
+		if _, err := upsertCapped(pr.Body, prAuditManifest(m)); err != nil {
 			return nil, err
 		}
 	}

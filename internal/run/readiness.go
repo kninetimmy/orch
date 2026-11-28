@@ -295,21 +295,21 @@ func readinessReviewEvidence(issue *state.Issue, revision string, m manifest.Man
 	return evidence, nil
 }
 
-// Body-cap rotation can remove different Detail text from the two bodies.
-// Compare canonical evidence, including protected review/risk details, not
-// prose or independently capped text.
-func sameReadinessAudit(a, b manifest.Manifest) bool {
-	a.Verifications = append([]manifest.Verification(nil), a.Verifications...)
-	b.Verifications = append([]manifest.Verification(nil), b.Verifications...)
-	for i := range a.Verifications {
-		if !reviewEvidenceNamePattern.MatchString(a.Verifications[i].Name) && !riskAcceptanceNamePattern.MatchString(a.Verifications[i].Name) {
-			a.Verifications[i].Detail = ""
+// Compare the issue's mirrored record with the actual PR. Body-cap rotation
+// can remove different ordinary Detail text; protected review evidence must match.
+func sameReadinessAudit(issue, mirror manifest.Manifest) bool {
+	issue = prAuditManifest(issue)
+	issue.Verifications = append([]manifest.Verification(nil), issue.Verifications...)
+	mirror.Verifications = append([]manifest.Verification(nil), mirror.Verifications...)
+	for i := range issue.Verifications {
+		if !reviewEvidenceNamePattern.MatchString(issue.Verifications[i].Name) {
+			issue.Verifications[i].Detail = ""
 		}
 	}
-	for i := range b.Verifications {
-		if !reviewEvidenceNamePattern.MatchString(b.Verifications[i].Name) && !riskAcceptanceNamePattern.MatchString(b.Verifications[i].Name) {
-			b.Verifications[i].Detail = ""
+	for i := range mirror.Verifications {
+		if !reviewEvidenceNamePattern.MatchString(mirror.Verifications[i].Name) && !riskAcceptanceNamePattern.MatchString(mirror.Verifications[i].Name) {
+			mirror.Verifications[i].Detail = ""
 		}
 	}
-	return reflect.DeepEqual(a, b)
+	return reflect.DeepEqual(issue, mirror)
 }
