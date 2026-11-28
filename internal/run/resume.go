@@ -680,6 +680,9 @@ func reconcileAwaitingMerge(iss state.Issue, obs issueObservations) outcome {
 			return blockOut(fmt.Sprintf("issue #%d was closed outside orch before its PR #%d merged", iss.Number, pr.Number))
 		}
 		if pr.HeadRefOid == iss.ApprovedHeadOID {
+			if iss.RiskAcceptanceDigest != "" {
+				return outcome{action: ActionKept, phase: state.PhaseAwaitingMerge, reason: fmt.Sprintf("kept; PR #%d open at the checkpointed head. %s", pr.Number, riskMergeRetryGuidance)}
+			}
 			// Row 22 remains read-only reconciliation, not authorization to
 			// edit a pinned head. Repair is the explicit backwards transition.
 			return outcome{action: ActionKept, phase: state.PhaseAwaitingMerge, reason: fmt.Sprintf("kept; PR #%d open at the approved head; integration needed without a head change requires explicit `orch run repair` authorization", pr.Number)}

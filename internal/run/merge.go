@@ -220,8 +220,11 @@ func Merge(ctx context.Context, env Env, reqJSON []byte) (*MergeResult, error) {
 			err = gh.MergePR(ctx, issue.PRNumber, c.cfg.Merge.Strategy, issue.ApprovedHeadOID, ghops.ExplicitConfirmation())
 		}
 		if err != nil {
-			if req.CIException != nil || namedRisk {
-				return nil, wrapAfterMutation(err) // The acceptance audit was already written.
+			if namedRisk {
+				return nil, fmt.Errorf("%w; a submitted direct merge may still complete. %s", err, riskMergeRetryGuidance)
+			}
+			if req.CIException != nil {
+				return nil, wrapAfterMutation(err) // The CI acceptance audit was already written.
 			}
 			return nil, err
 		}

@@ -74,6 +74,9 @@ and submit a fresh routed review of the stable live head. Only the latest
 reserved cycle missing in both bodies may be reused, after checking earlier
 history; a written issue record is retained even if its mirror lagged.
 Earlier gaps and contradictions still require investigation.
+Before the protected-history check, a lagging mirror was compared only on
+older cycle rows. Now it also has to match every older protected review
+evidence and risk-acceptance receipt before recovery writes either body.
 Integration-repair approval still requires its repair acknowledgment and fresh
 verification; a non-approving report may describe the missing repair evidence.
 Required CI and the human merge gate remain separate from reviewing evidence.

@@ -43,6 +43,8 @@ type ciExceptionGitHub struct {
 	directMergeState               string
 	directMergeAttempts            int
 	mergeProbes, queueOnMergeProbe int
+	loseDirectResponse             bool
+	lostDirectHead                 string
 }
 
 func (g *ciExceptionGitHub) Run(ctx context.Context, cmd execx.Cmd) (execx.Result, error) {

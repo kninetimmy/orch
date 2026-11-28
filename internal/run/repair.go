@@ -162,6 +162,11 @@ func Repair(ctx context.Context, env Env, reqJSON []byte) (*RepairResult, error)
 		if err := gh.CheckNoPendingMerge(ctx, *pinnedPR); err != nil {
 			return nil, fmt.Errorf("cannot clear the pinned review/merge authorization for repair: %w", err)
 		}
+		// A direct mutation with an unobserved result need not appear as
+		// queued or auto-merging. The checkpoint already binds this head.
+		if issue.RiskAcceptanceDigest != "" {
+			return nil, fmt.Errorf("%w: PR #%d has a named-risk merge checkpoint at the pinned head; a submitted direct merge may still complete. %s", ErrBadApproval, issue.PRNumber, riskMergeRetryGuidance)
+		}
 	}
 	if issue.PRNumber == 0 {
 		ahead, err := git.CommitsAhead(ctx, c.worktreeAbs(), "origin/"+repo.DefaultBranch, "refs/heads/"+issue.Branch)

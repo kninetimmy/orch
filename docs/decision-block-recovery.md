@@ -179,8 +179,8 @@ prior merge approval, decision resolution or automatic recovery. Open-PR manual
 CI acceptance is separate too; neither path waives the repair gates above.
 
 Before named risks, those manual recovery paths applied to every otherwise
-eligible review. Now they are no-risk only. For a named risk, repair clears
-the previous review and acceptance binding even if the head did not move.
+eligible review. Now they are no-risk only. For a named risk, eligible repair
+clears the previous review binding even when the head did not move.
 Resume still never invents authorization: after head drift it clears the
 binding; after a GitHub merge without a prior recorded acceptance it blocks
 instead of directing an ordinary merge retry. The named-risk retry requires
@@ -192,6 +192,12 @@ repairs refuse pending or unverified merge state before clearing the pin
 or any acceptance. An idle queue-enabled base does not block repair;
 pre-PR repair is unchanged. If refused, preserve authorization and inspect
 GitHub before trying repair again.
+
+Before the named-risk checkpoint check, an idle `OPEN` response could let
+repair clear a recorded acceptance even if a direct merge had lost its
+response. Now same-head repair refuses while that checkpoint stands. An idle
+PR does not prove the request failed. Preserve the run and inspect GitHub;
+retry only the exact recorded merge request, not a new approval or a repair.
 
 ## Affected structure and preserved behavior
 

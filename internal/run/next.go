@@ -198,6 +198,12 @@ func nextIssue(run *state.Run, issue *state.Issue) NextAction {
 		}
 	case state.PhaseAwaitingMerge:
 		a.Action, a.Reason = "merge", "A merge report pinned this PR at the merge gate; it is not permission to merge."
+		if issue.RiskAcceptanceDigest != "" {
+			a.Reason = "A named-risk merge decision is checkpointed; an open PR does not rule out an earlier direct merge."
+			a.Prerequisites = []string{riskMergeRetryGuidance}
+			a.ApprovalRequired = "Use the exact recorded acceptance and approval; neither new approval nor same-head repair replaces it."
+			break
+		}
 		a.Prerequisites = []string{"Present the report and obtain a separate approval before `orch run merge`; the engine must still verify the live PR head/required CI and confirm merge and issue closure."}
 		a.Prerequisites = append(a.Prerequisites, "If integration is needed even at this unchanged pinned head, obtain explicit human/Architect authorization and use `orch run repair` (docs/decision-block-recovery.md). It clears the old pin/verdict before writes and requires verification, fresh review/CI, a new merge report and new merge approval; resume alone does not authorize repair.")
 		a.ApprovalRequired = fmt.Sprintf("Fresh human approval for PR #%d at head %s with statement %q (or a separately valid existing grant contract, not evaluated here).", issue.PRNumber, issue.ApprovedHeadOID, MergeApprovalStatement)

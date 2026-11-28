@@ -74,6 +74,10 @@ func (g *ciExceptionGitHub) mergeGraphQL(input io.Reader) (execx.Result, error) 
 		if g.failMerge {
 			return execx.Result{ExitCode: 1, Stderr: "GitHub branch protection refused merge"}, nil
 		}
+		if g.loseDirectResponse {
+			g.lostDirectHead = g.head
+			return execx.Result{ExitCode: 1, Stderr: "scripted lost direct merge response"}, nil
+		}
 		if !g.directLeavesOpen {
 			g.mergeOutOfBand()
 		}
@@ -493,9 +497,16 @@ func TestNamedReviewRiskCLIInvalidatesOldDecision(t *testing.T) {
 				first = *riskReadiness(t, env).MergeReport.Preview
 			} else {
 				first = riskMergeReport(t, env)
-				gh.failMerge = true
-				ciExceptionInvoke(t, env, "merge", riskMergeRequest(t, first), ExitError, "GitHub branch protection refused merge")
-				gh.failMerge = false
+				if name == "integration repair" {
+					// An issue-only receipt before checkpointing cannot
+					// authorize a submission and does not prevent repair.
+					gh.failMirror = true
+					ciExceptionInvoke(t, env, "merge", riskMergeRequest(t, first), ExitError, "scripted partial mirror failure")
+				} else {
+					gh.failMerge = true
+					ciExceptionInvoke(t, env, "merge", riskMergeRequest(t, first), ExitError, "GitHub branch protection refused merge")
+					gh.failMerge = false
+				}
 			}
 			old := riskMergeRequest(t, first)
 			review := namedRiskReview(t, env, gh)

@@ -20,6 +20,8 @@ const RiskAcceptanceStatement = "accept-review-risk"
 const riskApprovalGuidance = "At the existing merge gate, obtain one explicit human acceptance of the report's named risk (" +
 	RiskAcceptanceStatement + ") and approval (" + MergeApprovalStatement + ") of the same PR and full head. A grant or manual CI exception cannot authorize it."
 
+const riskMergeRetryGuidance = "Preserve the recorded acceptance and inspect GitHub; retry only the exact recorded `orch run merge` request while the reviewed head is current."
+
 // RiskAcceptance is the host's explicit assertion alongside human approval.
 // The engine binds it to the report, not to a separate GitHub identity.
 type RiskAcceptance struct {
@@ -276,6 +278,8 @@ func prepareRiskMerge(ctx context.Context, c *verbCtx, gh *ghops.GH, pr ghops.PR
 		return m, wrapAfterMutation(err)
 	}
 	issue.RiskAcceptanceDigest = digest
+	// This is durable before any direct submission. It cannot say whether
+	// GitHub received or completed a request whose result was not observed.
 	if err := c.save(); err != nil {
 		return m, wrapAfterMutation(err)
 	}

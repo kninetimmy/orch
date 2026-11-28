@@ -68,13 +68,34 @@ func recoverReviewCycle(reserved int, issue manifest.Manifest, prBody string) (c
 			return 0, false, fmt.Errorf("%w: issue and PR disagree on earlier review cycle %d", ErrReviewStale, n)
 		}
 	}
-	if cycles[reserved] == nil || mirrored[reserved] != nil {
-		if !sameReadinessAudit(issue, mirror) {
-			return 0, false, fmt.Errorf("%w: issue and PR audit records contradict each other during review recovery", ErrReviewStale)
-		}
+	lag := cycles[reserved] != nil && mirrored[reserved] == nil
+	if lag {
+		// The latest issue-side review may append its own rows and replace
+		// current checks, but it cannot change older protected history.
+		issue = priorReviewAudit(issue, reserved)
+		mirror = priorReviewAudit(mirror, reserved)
+	}
+	if !sameReadinessAudit(issue, mirror) {
+		return 0, false, fmt.Errorf("%w: issue and PR audit records contradict each other during review recovery", ErrReviewStale)
 	}
 	if cycles[reserved] == nil {
 		return reserved, false, nil
 	}
-	return reserved + 1, mirrored[reserved] == nil, nil
+	return reserved + 1, lag, nil
+}
+
+// priorReviewAudit projects the append-only review history. Ordinary
+// verification and criterion snapshots can be replaced by the latest review.
+func priorReviewAudit(m manifest.Manifest, interrupted int) manifest.Manifest {
+	cycle := fmt.Sprintf("review-cycle-%d", interrupted)
+	evidence := fmt.Sprintf("review-evidence-%d", interrupted)
+	var history []manifest.Verification
+	for _, v := range m.Verifications {
+		if v.Name != cycle && v.Name != evidence && (reviewCycleNamePattern.MatchString(v.Name) ||
+			reviewEvidenceNamePattern.MatchString(v.Name) || riskAcceptanceNamePattern.MatchString(v.Name)) {
+			history = append(history, v)
+		}
+	}
+	m.Verifications = history
+	return m
 }
