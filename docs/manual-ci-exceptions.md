@@ -5,6 +5,13 @@ The CLI cannot authenticate a human: as with ordinary approval, the Architect
 must obtain an actual affirmative answer and record its author and time. Never
 infer that answer from a stalled runner, a grant, a prior receipt or a merged PR.
 
+Before named review risks, either manual path could apply to any otherwise
+eligible reviewed PR. Now both paths apply only to reviews with no named risk.
+For a [named review risk](named-review-risk.md), neither a CI exception nor an
+already-merged acknowledgment can supply prior human acceptance. Use ordinary
+CI eligibility and the combined human decision; if the PR is already merged,
+only an exact retry of a prior recorded decision can finish.
+
 ## Before and after
 
 | Before #517 | After |
@@ -162,9 +169,11 @@ human decision. After a completed open-PR merge, ordinary matching-pin crash
 recovery remains available; unpinned out-of-band merges require the distinct
 acknowledgment above.
 
-State remains schema 6, approval contract 2, manifest 5 and request schemas 1.
-Existing compatible active runs opt in without changing approved plan text,
-digest or execution fingerprint. Incompatible/older runs retain their refusal:
+At #517, state remained schema 6, approval contract 2, manifest 5 and request
+schemas 1. Compatible active runs could opt in without changing approved plan
+text, digest or execution fingerprint. With named risks, the current execution
+contract is 5; the manual request schemas and manifest/state schemas stay the
+same. Incompatible/older runs retain their refusal:
 use their original engine or abort and re-plan. Older engines reject the new
 request fields; no persisted permission can be silently dropped into authority.
 An older engine may not preserve the new audit details under its old body-cap

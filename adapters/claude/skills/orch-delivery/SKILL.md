@@ -279,8 +279,12 @@ matching engine and adapter versions and obtain fresh approval. Expect
 `ActivationResult` schema 3.
 
 Before state v6, v5 recorded the contract version and effective execution digest. State v6 retains them and adds block causes and resolution history; v4/v5 remain inspectable, but lifecycle verbs and resume refuse to hot-migrate them: finish using the original engine, or abort and re-plan. Effective configuration drift, including local overrides without a revision change, also requires restoring the approved settings or aborting and re-planning. This restriction applies to every lifecycle verb and resume; engine-authorized issue escalation within the approved profiles remains supported.
-Approval-contract v4 also refuses older approvals for every lifecycle verb and
-resume, even with state v6. Inspection and explicit abort remain available.
+Before named risks, approval contract v4 bound the checkout/GitHub target and
+fenced out older approval policy. Approval-contract v5 also refuses older approvals
+for every lifecycle verb and resume, even with state v6: it requires an engine
+that can enforce the named-risk gate. Check `GateDoc.execution.version` is 5
+before approval; an older engine or mismatched adapter cannot run this contract.
+Inspection and explicit abort remain available.
 
 `approved_by` = `git config
 user.name`, falling back to `"human"`. `approved_at` = current time as
@@ -517,6 +521,12 @@ in flight at once. For each issue:
    reviewer's verdict and judgments; if its rationale needs clarification, ask
    that reviewer rather than silently rewriting its verdict.
 
+   For an otherwise approving review, transcribe one `residual_risk` only
+   if the routed reviewer explicitly named it for human acceptance:
+   `{"name":"...","when":"...","impact":"...","recovery":"..."}`.
+   Ordinary advisories need no acknowledgment; blocking findings, missing
+   evidence and unsatisfied criteria cannot be named in place of a refusal.
+
    `usage` is optional (PRD §21), same rule as PR-open: it is the
    reviewer's own cost, taken from the reviewer's task notification
    (see [Subagent usage](#subagent-usage-and-scouts)). The reviewer's
@@ -562,10 +572,11 @@ in flight at once. For each issue:
    and independent review. Attribution is not authentication; the engine never
    executes supplied command text. Existing reviewer permissions, CI and human
    merge gates remain unchanged. At #528, Review v3/v4 or approval-contract v2/v3
-   mismatches failed explicitly. After #534, Review remains v4, and contract v4
-   is required for every lifecycle verb. On mismatch, preserve the run and use
-   its original engine, or abort and obtain fresh plan approval. Never migrate
-   an active run or replace its installed engine to continue it.
+   mismatches failed explicitly. At #534 the execution requirement became
+   contract v4; named risks advance it to v5, with Review still v4.
+   On mismatch, preserve the run and use its original engine, or abort and
+   obtain fresh plan approval. Never migrate an active run or replace its
+   installed engine to continue it.
 
    `orch run pr-open` is not reachable a second time, so `verifications`
    is optional and takes pr-open's input shape — use it to carry
@@ -605,10 +616,20 @@ in flight at once. For each issue:
    `review_cycles`, `config_revision`, and `no_ci_statement` (present
    only when no required CI checks exist — show it plainly so "no CI
    gates this merge" is never silently implied).
+   A named review risk adds `residual_risk` with its engine-issued `risk_id`.
 
 8. **Merge gate** — present the full merge report, then ask **one**
-   `AskUserQuestion`, header `Merge gate`: `Approve merge` /
-   `Not yet`. This approval is **fresh for every PR**, never inherited.
+   `AskUserQuestion`, header `Merge gate`. This approval is **fresh for every
+   PR**, never inherited.
+
+   **Before named risks**, this question offered `Approve merge` / `Not yet`.
+   **After**, keep those options for no-risk reports. When
+   `residual_risk` is present, show its name, when it could arise, impact and
+   recovery alongside the PR, full reviewed head and required CI evidence.
+   In the same question, replace the affirmative option with
+   `Accept risk and merge`; keep `Not yet`. Only an answer explicitly
+   doing both authorizes the next step. A grant or manual CI exception
+   cannot stand in for either decision.
 
 9. **Merge** — on approval, call `orch run merge`:
 
@@ -622,6 +643,15 @@ in flight at once. For each issue:
    returned (drift is rejected — re-run `merge-report`). `statement` is
    the exact literal `approve-merge`.
 
+   For `Accept risk and merge`, include
+   `"risk_acceptance":{"risk_id":"<report risk_id>","statement":"accept-review-risk"}`
+   inside `approval`, using that answer's actual approver and time and
+   the report's repair number if present. Omit this field for no-risk
+   reports. On interruption, retry only the exact recorded request while
+   the review, head and repair are current. An already-MERGED named-risk
+   PR can finish only from a prior recorded decision; acknowledgment does
+   not supply one. See [named review risk acceptance](../../../../docs/named-review-risk.md).
+
 10. **Cleanup** — `orch run cleanup` with
     `{"schema_version": 1, "issue_number": N, "statement": "cleanup-issue"}`
     removes the remote branch, worktree, and local branch as one act.
@@ -634,6 +664,10 @@ in flight at once. For each issue:
     Architect-only writes) before announcing the return to Assist.
 
 ### Opt-in human CI exception / already-merged recovery
+
+Before named risks these paths could apply to any otherwise eligible issue.
+After, both apply only when the current review has no named risk. For a named
+risk, use the normal CI and human merge gate above.
 
 Before #517, pending/failing required CI had no manual continuation and an
 unpinned out-of-band merge remained blocked. Those remain the defaults. Only

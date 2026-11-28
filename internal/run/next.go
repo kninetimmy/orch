@@ -198,6 +198,9 @@ func nextIssue(run *state.Run, issue *state.Issue) NextAction {
 		a.Prerequisites = []string{"Present the report and obtain a separate approval before `orch run merge`; the engine must still verify the live PR head/required CI and confirm merge and issue closure."}
 		a.Prerequisites = append(a.Prerequisites, "If integration is needed even at this unchanged pinned head, obtain explicit human/Architect authorization and use `orch run repair` (docs/decision-block-recovery.md). It clears the old pin/verdict before writes and requires verification, fresh review/CI, a new merge report and new merge approval; resume alone does not authorize repair.")
 		a.ApprovalRequired = fmt.Sprintf("Fresh human approval for PR #%d at head %s with statement %q (or a separately valid existing grant contract, not evaluated here).", issue.PRNumber, issue.ApprovedHeadOID, MergeApprovalStatement)
+		if issue.ReviewRisk != nil {
+			a.ApprovalRequired = fmt.Sprintf("%s PR #%d, head %s.", riskApprovalGuidance, issue.PRNumber, issue.ApprovedHeadOID)
+		}
 		if repair := latestRepair(issue); repair != nil {
 			a.ApprovalRequired += fmt.Sprintf(" Approval must acknowledge repair_number %d and be dated after %s.", repair.Number, repair.At)
 		}

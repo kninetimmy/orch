@@ -196,6 +196,11 @@ type Issue struct {
 	// Contract v3 fences out engines unaware of these optional v6 fields.
 	ReviewedHeadOID string `json:"reviewed_head_oid,omitempty"`
 	PendingEvidence []int  `json:"pending_evidence,omitempty"`
+	// The risk is current only after both review audit writes. The digest is
+	// set only after the matching acceptance is audited while the PR is open.
+	// Contract v5 keeps engines unaware of this gate from executing the run.
+	ReviewRisk           *ReviewRisk `json:"review_risk,omitempty"`
+	RiskAcceptanceDigest string      `json:"risk_acceptance_digest,omitempty"`
 	// EvidenceCriteria remembers which criteria required execution evidence, so
 	// a later head/repair cannot reuse evidence discharged at a different head.
 	EvidenceCriteria []int     `json:"evidence_criteria,omitempty"`
@@ -209,6 +214,21 @@ type Issue struct {
 	// shape. Contract v3 also fences review-evidence-unaware engines; ordinary
 	// reviews now persist their successfully audited head.
 	Repairs []IntegrationRepair `json:"repairs,omitempty"`
+}
+
+// ResidualRisk is one non-blocking risk nominated by the routed reviewer.
+type ResidualRisk struct {
+	Name     string `json:"name"`
+	When     string `json:"when"`
+	Impact   string `json:"impact"`
+	Recovery string `json:"recovery"`
+}
+
+// ReviewRisk binds that description to a specific successful review.
+type ReviewRisk struct {
+	ResidualRisk
+	RiskID     string `json:"risk_id"`
+	ReviewedAt string `json:"reviewed_at"`
 }
 
 // IntegrationRepair binds one authorization to the issue's immutable phase and
@@ -226,6 +246,7 @@ type IntegrationRepair struct {
 }
 
 var fullOID = regexp.MustCompile(`^[0-9a-fA-F]{40}$|^[0-9a-fA-F]{64}$`)
+var reviewDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // Block retains each block's identity, cause and original reason, including
 // after resolution. IDs are one-based positions within this issue's history.
@@ -362,6 +383,14 @@ func (st *State) validate() error {
 // can be abandoned before its PR ever opened.
 func (r *Run) validateIssues() error {
 	for i, iss := range r.Issues {
+		if risk := iss.ReviewRisk; risk != nil && (iss.ReviewCycles < 1 || iss.LastReviewVerdict != "approve" ||
+			!fullOID.MatchString(iss.ReviewedHeadOID) || !reviewDigest.MatchString(risk.RiskID)) {
+			return fmt.Errorf("issue %d: invalid named review risk identity or reviewed head", iss.Number)
+		}
+		if digest := iss.RiskAcceptanceDigest; digest != "" && (!reviewDigest.MatchString(digest) ||
+			iss.ReviewRisk == nil || iss.ApprovedHeadOID != iss.ReviewedHeadOID) {
+			return fmt.Errorf("issue %d: named review risk acceptance has no matching review/head", iss.Number)
+		}
 		for _, criteria := range [][]int{iss.PendingEvidence, iss.EvidenceCriteria} {
 			for j, n := range criteria {
 				if n < 1 || n > len(iss.AcceptanceCriteria) || (j > 0 && n <= criteria[j-1]) {

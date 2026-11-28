@@ -589,6 +589,10 @@ background Claude Code session (`claude --bg`) with Remote Control on, in the
 permission mode the grant records, and makes that session the holder. `orch
 grant` lists the holders in order.
 
+Before named review risks, a merge could use the active grant whenever those
+stops allowed it. Now a named risk always requires the ordinary human merge
+gate; all existing grant stops still apply to no-risk reviews.
+
 To prepare an evaluation of an Orch change, see the
 [evaluation workflow](docs/evaluation-workflow.md) and its
 [measurement contract](docs/evaluation-contract.md). Before issue #312,
@@ -1895,6 +1899,15 @@ approved this specific merge"). Symptom: the audit trail's approval is
 the agent's assertion that you approved. Workaround: the merge runs
 through `gh` against GitHub, so GitHub-side branch protection is the
 one control on this path that does not depend on the agent.
+
+Before named review risks, an ordinary affirmative answer approved only the
+merge. In current source, if the independent reviewer explicitly names one
+residual risk in an otherwise valid approval, the existing gate asks the
+human to accept that specific risk **and** approve the exact reviewed commit
+in one answer. Orch records both before attempting the merge, without
+authenticating a second account or waiving CI. No-risk reviews, including
+ordinary advisories, keep the existing confirmation. See
+[named review risk acceptance](docs/named-review-risk.md).
 
 **A crashed run leaves the Delivery lock held; there is no automatic
 takeover.** `.orchestrator/delivery.lock` is created with `O_EXCL` and

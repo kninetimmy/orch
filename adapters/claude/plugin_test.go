@@ -679,6 +679,11 @@ func TestSelectionWireVersionsMatchEngine(t *testing.T) {
 	adaptertest.CheckSelectionWireVersions(t, deliverySkillPath, architectSkillPath)
 }
 
+func TestNamedReviewRiskGuidance(t *testing.T) {
+	adaptertest.CheckNamedReviewRiskGuidance(t, deliverySkillPath,
+		filepath.Join("agents", "orch-reviewer.md"), filepath.Join("agents", "orch-reviewer-safe.md"))
+}
+
 // TestAgentsHaveRefGuidance holds every shipped reviewer to resolving the
 // PR head without FETCH_HEAD, and every executor and reviewer to measuring
 // whole-branch claims against the live base rather than a local base branch.

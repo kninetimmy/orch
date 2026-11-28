@@ -131,7 +131,7 @@ func Readiness(ctx context.Context, env Env, issueNumber int) (*ReadinessDoc, er
 	if issue.PRNumber == 0 {
 		doc.Requirements = append(doc.Requirements, "No PR is recorded; open and record the issue's PR before review or merge inspection.")
 		doc.Review.Requirements = append(doc.Review.Requirements, "Review evidence and live head are unverified without a PR.")
-		finishReadiness(doc)
+		finishReadiness(doc, issue.ReviewRisk != nil)
 		return doc, nil
 	}
 
@@ -199,13 +199,16 @@ func Readiness(ctx context.Context, env Env, issueNumber int) (*ReadinessDoc, er
 	}
 	if cfg != nil {
 		doc.MergeReport.Preview = mergeReportResult(issue, pr, summary, cfg.Merge.Strategy, cfg.ConfigRevision)
+		if !doc.Review.Current {
+			doc.MergeReport.Preview.ResidualRisk = nil
+		}
 	}
 	doc.MergeReport.HeadCurrent = issue.ApprovedHeadOID != "" && issue.ApprovedHeadOID == pr.HeadRefOid
 	if issue.ApprovedHeadOID != "" && !doc.MergeReport.HeadCurrent {
 		doc.HeadDrift = true
 		doc.MergeReport.Requirements = append(doc.MergeReport.Requirements, "The pinned merge-report head differs from the live PR head; the recorded gate is stale and must be refreshed through the normal workflow.")
 	}
-	finishReadiness(doc)
+	finishReadiness(doc, issue.ReviewRisk != nil)
 	if repair := latestRepair(issue); repair != nil {
 		doc.Merge.ApprovalRequired += fmt.Sprintf(" Acknowledge repair_number %d and date the new approval after %s.", repair.Number, repair.At)
 		doc.Merge.Requirements = append(doc.Merge.Requirements, doc.Merge.ApprovalRequired)
@@ -213,7 +216,7 @@ func Readiness(ctx context.Context, env Env, issueNumber int) (*ReadinessDoc, er
 	return doc, nil
 }
 
-func finishReadiness(doc *ReadinessDoc) {
+func finishReadiness(doc *ReadinessDoc, namedRisk bool) {
 	doc.MergeReport.PrerequisitesMet = len(doc.Requirements) == 0 && len(doc.Review.Requirements) == 0 && doc.Review.Current && len(doc.MergeReport.Requirements) == 0
 	doc.Merge.Requirements = append([]string{}, doc.Requirements...)
 	doc.Merge.Requirements = append(doc.Merge.Requirements, doc.Review.Requirements...)
@@ -224,7 +227,11 @@ func finishReadiness(doc *ReadinessDoc) {
 	if !doc.MergeReport.HeadCurrent {
 		doc.Merge.Requirements = append(doc.Merge.Requirements, "A recorded merge-report head matching the live PR head is required.")
 	}
-	doc.Merge.ApprovalRequired = fmt.Sprintf("Fresh human approval with statement %q must separately cover this issue's PR and the exact, still-current head recorded by merge-report. Existing separately authorized grant contracts are unchanged, but are not inspected, validated or spent here.", MergeApprovalStatement)
+	if namedRisk {
+		doc.Merge.ApprovalRequired = riskApprovalGuidance
+	} else {
+		doc.Merge.ApprovalRequired = fmt.Sprintf("Fresh human approval with statement %q must separately cover this issue's PR and the exact, still-current head recorded by merge-report. Existing separately authorized grant contracts are unchanged, but are not inspected, validated or spent here.", MergeApprovalStatement)
+	}
 	doc.Merge.Requirements = append(doc.Merge.Requirements, doc.Merge.ApprovalRequired)
 }
 
@@ -294,17 +301,18 @@ func readinessReviewEvidence(issue *state.Issue, revision string, m manifest.Man
 }
 
 // Body-cap rotation can remove different Detail text from the two bodies.
-// Compare canonical non-detail evidence, not prose or independently capped text.
+// Compare canonical evidence, including protected review/risk details, not
+// prose or independently capped text.
 func sameReadinessAudit(a, b manifest.Manifest) bool {
 	a.Verifications = append([]manifest.Verification(nil), a.Verifications...)
 	b.Verifications = append([]manifest.Verification(nil), b.Verifications...)
 	for i := range a.Verifications {
-		if !reviewEvidenceNamePattern.MatchString(a.Verifications[i].Name) {
+		if !reviewEvidenceNamePattern.MatchString(a.Verifications[i].Name) && !riskAcceptanceNamePattern.MatchString(a.Verifications[i].Name) {
 			a.Verifications[i].Detail = ""
 		}
 	}
 	for i := range b.Verifications {
-		if !reviewEvidenceNamePattern.MatchString(b.Verifications[i].Name) {
+		if !reviewEvidenceNamePattern.MatchString(b.Verifications[i].Name) && !riskAcceptanceNamePattern.MatchString(b.Verifications[i].Name) {
 			b.Verifications[i].Detail = ""
 		}
 	}

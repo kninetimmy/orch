@@ -178,6 +178,14 @@ corresponding operational reconciliation block. It is not integration repair,
 prior merge approval, decision resolution or automatic recovery. Open-PR manual
 CI acceptance is separate too; neither path waives the repair gates above.
 
+Before named risks, those manual recovery paths applied to every otherwise
+eligible review. Now they are no-risk only. For a named risk, repair clears
+the previous review and acceptance binding even if the head did not move.
+Resume still never invents authorization: after head drift it clears the
+binding; after a GitHub merge without a prior recorded acceptance it blocks
+instead of directing an ordinary merge retry. The named-risk retry requires
+the same recorded decision. See [named review risk acceptance](named-review-risk.md).
+
 ## Affected structure and preserved behavior
 
 | Element and consumers | Before and after |

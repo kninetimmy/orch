@@ -207,6 +207,14 @@ issue's history holds any escalation, block or block resolution; when its review
 downgraded reviewer; when required CI is anything but passing, including no required checks; or
 when the PR changes a protected path. It is still one approval for one PR at one head.
 
+Before named review risks, those were the grant's merge stops. Now an
+otherwise approving reviewer can name one residual risk requiring human
+acceptance. The merge report presents the risk, its trigger, impact and
+recovery with the PR, full reviewed head, and required CI. One answer at the
+existing merge gate must explicitly accept that risk and approve that merge.
+No grant or manual CI path substitutes for it. No-risk reviews and ordinary
+advisories keep the existing gate. See [named review risk acceptance](docs/named-review-risk.md).
+
 Before #397 the protected paths were one list compiled into the binary for Orch's own source, the
 same in every repository, and a grant needed nothing from the repository's configuration. Now
 they are a built-in floor every repository gets (instruction files including `AGENTS.override.md`,
@@ -463,6 +471,13 @@ reviewed head only after it is proven merged, without fabricating prior approval
 Both retain actual CI and use separate cleanup/completion; neither waives probes,
 review, decisions, grants, hooks or GitHub protection. See
 [manual request contracts and blast radius](docs/manual-ci-exceptions.md).
+
+Before named risks, these manual paths applied to any otherwise eligible
+review. Now they apply only to no-risk reviews. For a named risk, steps 14–15
+carry the risk and obtain one explicit acceptance and merge confirmation. The
+engine records that exact decision before step 16; observing GitHub has already
+merged cannot supply a missing decision. Steps 16–22 retain the normal merge,
+closure, cleanup and completion flow.
 
 ## 13. GitHub model
 

@@ -220,6 +220,9 @@ func acknowledgeMerged(ctx context.Context, env Env, req MergeRequest) (*MergeRe
 		return nil, err
 	}
 	issue := c.issue()
+	if issue.ReviewRisk != nil {
+		return nil, fmt.Errorf("%w: acknowledgment cannot supply prior acceptance of a named review risk; only an exact recorded merge retry can finish it", ErrBadApproval)
+	}
 	approval := req.MergedAcknowledgment
 	if err := checkHumanCIException(c, approval, MergedAcknowledgmentStatement); err != nil {
 		return nil, err

@@ -18,7 +18,9 @@ import (
 // runs remain inspectable, not executable under changed approval semantics.
 // v4 binds the canonical primary checkout and GitHub repository (selector and
 // ID) at plan/activation.
-const ContractVersion = 4
+// v5 binds named review risks and their human merge gate; v4 engines
+// must never execute a run whose risk gate they cannot enforce.
+const ContractVersion = 5
 
 // ExecutionConfig is the effective configuration approved for this run.
 // All six profiles are bound, including routes available to later escalation.

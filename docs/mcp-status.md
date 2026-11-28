@@ -668,6 +668,13 @@ Read the three stages separately:
 | `requirements`, `review.requirements`, `merge_report.requirements`, `merge_report.prerequisites_met` | Outstanding local/run, review and merge-report conditions. Prerequisites-met is conservative evidence inspection in `in-review` or an already pinned `awaiting-merge` phase; it is **not** permission to invoke a mutator or a promise it will pass later. Configuration/contract drift, stopped/blocked runs and missing approved work cannot become ready. |
 | `merge.authorized`, `merge.requirements`, `merge.approval_required` | Authorized is **always false**. A recorded, current awaiting-merge gate and separate fresh human approval (`approve-merge`) for that PR/pinned head remain necessary, followed by normal merge-time checks. The call cannot pre-approve a future head. Existing grant contracts remain unchanged and are not inspected, validated or spent. |
 
+Before named risks, next/readiness described an ordinary approval and
+separately eligible grants for every merge gate. Now a current named-risk
+review adds the risk to its readiness preview and the guidance requires one
+explicit acceptance and human merge approval. Neither inspection records
+either decision, waives CI or allows a grant for that gate. No-risk guidance
+and inspection schemas are unchanged. See [named review risks](named-review-risk.md).
+
 ### External read probes and limits
 
 Readiness, not status/next, opens the existing `ghops` handle in the bound

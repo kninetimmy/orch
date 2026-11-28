@@ -161,7 +161,7 @@ type outcome struct {
 	adoptPRURL    string
 	adoptBranch   string
 	adoptWorktree string
-	// clearApproval drops ApprovedHeadOID and LastReviewVerdict (demotion).
+	// clearApproval drops current review and merge authorization (demotion).
 	clearApproval bool
 	// warnings are run-level notices appended to ResumeDoc.Warnings.
 	warnings []string
@@ -370,6 +370,7 @@ func applyOutcome(iss *state.Issue, o outcome) bool {
 		iss.ApprovedHeadOID = ""
 		iss.LastReviewVerdict = ""
 		iss.ReviewedHeadOID = "" // pending evidence survives demotion
+		iss.ReviewRisk, iss.RiskAcceptanceDigest = nil, ""
 		changed = true
 	}
 	// A blocked outcome records its reason; every other outcome clears any
@@ -617,6 +618,9 @@ func reconcilePROpen(iss state.Issue, obs issueObservations) outcome {
 	switch pr.State {
 	case "MERGED":
 		// Row 15: never adopt HeadRefOid as ApprovedHeadOID (R2/R3).
+		if iss.ReviewRisk != nil {
+			return blockOut(riskMergedWithoutAcceptanceReason(pr.Number))
+		}
 		return blockOut(outOfBandMergeReason(pr.Number))
 	case "CLOSED":
 		// Row 16.
@@ -640,6 +644,10 @@ func outOfBandMergeReason(number int) string {
 	return fmt.Sprintf("PR #%d merged out of band; the human merge gate (merge-report + approve-merge) was bypassed", number)
 }
 
+func riskMergedWithoutAcceptanceReason(number int) string {
+	return fmt.Sprintf("PR #%d merged without recorded prior named review risk acceptance; investigate before closure, neither resume nor acknowledgment can supply it", number)
+}
+
 // reconcileAwaitingMerge handles rows 20-26. A missing branch or worktree
 // is observation only here (row 26): cleanup already tolerates absent
 // artifacts.
@@ -653,6 +661,12 @@ func reconcileAwaitingMerge(iss state.Issue, obs issueObservations) outcome {
 		if pr.HeadRefOid == iss.ApprovedHeadOID {
 			// Row 20: merged at the approved head. A closed issue here is
 			// normal (the Closes link), not a contradiction.
+			if iss.ReviewRisk != nil {
+				if iss.RiskAcceptanceDigest == "" {
+					return blockOut(riskMergedWithoutAcceptanceReason(pr.Number))
+				}
+				return outcome{action: ActionKept, phase: state.PhaseAwaitingMerge, reason: fmt.Sprintf("kept; PR #%d merged — re-run `orch run merge` with the exact recorded risk acceptance and merge approval to finish issue closure", pr.Number)}
+			}
 			return outcome{action: ActionKept, phase: state.PhaseAwaitingMerge, reason: fmt.Sprintf("kept; PR #%d merged — re-run `orch run merge` with the recorded approval to finish issue closure", pr.Number)}
 		}
 		// Row 21.

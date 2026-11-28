@@ -142,8 +142,8 @@ func prHeadOID(pr *ghops.PR) string {
 // (abandon.go). Before #353 that was the whole set; plan-approval
 // (activate.go) and merge-approval (merge.go), which name a grant
 // approval, joined it so a caller can neither forge nor overwrite one.
-// Numbered manual CI receipts are also reserved (manualCIAuditPattern), but
-// append history rather than replacing a singleton.
+// Numbered manual CI and named-risk receipts are also reserved, but append
+// history rather than replacing a singleton.
 var engineVerificationNames = map[string]bool{
 	"required-ci":     true,
 	"merge":           true,
@@ -172,12 +172,13 @@ var acceptanceCriterionNamePattern = regexp.MustCompile(`^acceptance-criterion-[
 // rejectEngineOwnedNames fails closed with ErrBadRequest naming the
 // first verification in vs whose name collides with an engine-owned
 // singleton, a review-cycle-N entry, or an acceptance-criterion-N
-// judgment or numbered manual CI/evidence receipt, so engine-written entries cannot be
+// judgment or numbered manual CI/evidence/risk receipt, so engine-written entries cannot be
 // quietly overwritten — or quietly duplicated — by a caller-supplied
 // verification of the same name.
 func rejectEngineOwnedNames(vs []manifest.Verification) error {
 	for _, v := range vs {
-		if engineVerificationNames[v.Name] || reviewCycleNamePattern.MatchString(v.Name) || acceptanceCriterionNamePattern.MatchString(v.Name) || manualCIAuditPattern.MatchString(v.Name) || reviewEvidenceNamePattern.MatchString(v.Name) {
+		if engineVerificationNames[v.Name] || reviewCycleNamePattern.MatchString(v.Name) || acceptanceCriterionNamePattern.MatchString(v.Name) ||
+			manualCIAuditPattern.MatchString(v.Name) || reviewEvidenceNamePattern.MatchString(v.Name) || riskAcceptanceNamePattern.MatchString(v.Name) {
 			return fmt.Errorf("%w: verification name %q is engine-owned and cannot be supplied by a caller", ErrBadRequest, v.Name)
 		}
 	}
@@ -221,6 +222,7 @@ func readIssueManifest(ctx context.Context, gh *ghops.GH, number int) (ghops.Iss
 // receipts now retain their complete decisions and CI snapshots.
 // Before #528 review details were all eligible; numbered review-evidence
 // receipts now also retain every judgment/reason and execution artifact identity.
+// Named risk decisions likewise retain their full numbered receipts.
 // If the remaining body will not fit it fails closed naming
 // GitHub's hard limit and the offending size.
 func upsertCapped(existing string, m manifest.Manifest) (string, error) {
@@ -234,10 +236,11 @@ func upsertCapped(existing string, m manifest.Manifest) (string, error) {
 	trimmed := m
 	trimmed.Verifications = append([]manifest.Verification(nil), m.Verifications...)
 	for i := range trimmed.Verifications {
-		if trimmed.Verifications[i].Detail == "" || manualCIAuditPattern.MatchString(trimmed.Verifications[i].Name) || reviewEvidenceNamePattern.MatchString(trimmed.Verifications[i].Name) {
+		v := &trimmed.Verifications[i]
+		if v.Detail == "" || manualCIAuditPattern.MatchString(v.Name) || reviewEvidenceNamePattern.MatchString(v.Name) || riskAcceptanceNamePattern.MatchString(v.Name) {
 			continue
 		}
-		trimmed.Verifications[i].Detail = ""
+		v.Detail = ""
 		body, err = manifest.Upsert(existing, trimmed)
 		if err != nil {
 			return "", err

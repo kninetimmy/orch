@@ -100,6 +100,9 @@ type ReviewRequest struct {
 	// ExecutionEvidence identifies artifacts the routed reviewer evaluated, not
 	// commands for the engine to run. Attribution is not authenticated proof.
 	ExecutionEvidence []ExecutionEvidence `json:"execution_evidence,omitempty"`
+	// ResidualRisk is optional and can accompany only an otherwise valid
+	// approval. Advisory findings do not populate it automatically.
+	ResidualRisk *state.ResidualRisk `json:"residual_risk,omitempty"`
 	// Usage is adapter-reported model usage for this review cycle
 	// (PRD §21 "where available"); optional and best-effort. This is
 	// the reviewer's own usage — the cost of producing this review.
@@ -225,6 +228,10 @@ func Review(ctx context.Context, env Env, reqJSON []byte) (*ReviewResult, error)
 		return nil, fmt.Errorf("%w: reviewed head %q is not the PR's live head %q; the PR changed under the reviewer, re-review", ErrReviewStale, req.ReviewedHeadOID, pr.HeadRefOid)
 	}
 	reviewAt := env.now()
+	risk, err := bindReviewRisk(c, req, reviewAt)
+	if err != nil {
+		return nil, err
+	}
 	// Preserve review-cycle precision: GitHub mergedAt is second-precision,
 	// and manual-CI recovery compares it with that existing audit entry.
 	stamp := reviewAt.Format(time.RFC3339)
@@ -265,7 +272,8 @@ func Review(ctx context.Context, env Env, reqJSON []byte) (*ReviewResult, error)
 	issue.ReviewCycles++
 	issue.LastReviewVerdict = req.Verdict
 	issue.ReviewedHeadOID = "" // partial audit writes cannot authorize a merge
-	needsReceipt := len(issue.PendingEvidence) > 0 || len(pending) > 0 || len(unverified) > 0 || len(req.ExecutionEvidence) > 0
+	issue.ReviewRisk, issue.RiskAcceptanceDigest = nil, ""
+	needsReceipt := len(issue.PendingEvidence) > 0 || len(pending) > 0 || len(unverified) > 0 || len(req.ExecutionEvidence) > 0 || risk != nil
 	// Do not discharge anything until both durable audit writes succeed.
 	issue.PendingEvidence = unionCriteria(issue.PendingEvidence, pending)
 	issue.EvidenceCriteria = unionCriteria(issue.EvidenceCriteria, unverified)
@@ -318,7 +326,7 @@ func Review(ctx context.Context, env Env, reqJSON []byte) (*ReviewResult, error)
 		At:        stamp,
 	})
 	if needsReceipt {
-		receipt, err := reviewEvidenceReceipt(req, pending, issue.ReviewCycles, pr.HeadRefOid, reviewAt.Format(time.RFC3339Nano))
+		receipt, err := reviewEvidenceReceipt(req, pending, issue.ReviewCycles, pr.HeadRefOid, reviewAt.Format(time.RFC3339Nano), risk)
 		if err != nil {
 			return nil, wrapAfterMutation(err)
 		}
@@ -328,6 +336,7 @@ func Review(ctx context.Context, env Env, reqJSON []byte) (*ReviewResult, error)
 		return nil, wrapAfterMutation(err)
 	}
 	issue.ReviewedHeadOID = pr.HeadRefOid
+	issue.ReviewRisk = risk
 	issue.PendingEvidence = pending
 	if repair := latestRepair(issue); repair != nil {
 		// A failed issue/PR audit write must not make repair verification

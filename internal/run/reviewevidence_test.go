@@ -399,7 +399,7 @@ func TestExecutionEvidenceValidation(t *testing.T) {
 
 func TestEvidenceHistoryRetentionAndGrantAccounting(t *testing.T) {
 	req := evidenceReview(VerdictNeedsEvidence, JudgmentUnverified)
-	receipt, err := reviewEvidenceReceipt(req, []int{2}, 1, readinessHead, fixedNow().Format("2006-01-02T15:04:05Z07:00"))
+	receipt, err := reviewEvidenceReceipt(req, []int{2}, 1, readinessHead, fixedNow().Format("2006-01-02T15:04:05Z07:00"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

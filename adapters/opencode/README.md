@@ -20,8 +20,10 @@ used state schema 6, approval/execution contract 2, Gate 3, Status 4, Activation
 Dispatch 4, Review 3, Escalate 2, Block 2, Resume 2, Resolve Block 1 and CLI
 Repair 1; metrics documents remain schema 2. Review #528 moved Review to 4 and
 approval/execution to 3. After #534, Gate 4 and Activation 3 use approval/execution
-contract 4; the remaining schemas above are unchanged. As with repair's
-contract-1 refusal, finish older runs with original content or abort and obtain
+contract 4; the remaining schemas above are unchanged. Named-risk acceptance
+then moves the approval/execution contract to 5 without changing those wire
+versions; see the [named-risk merge gate](../../docs/named-review-risk.md).
+As with repair's contract-1 refusal, finish older runs with original content or abort and obtain
 fresh approval. Do not replace the engine/adapter mid-run.
 Native child reads require lookup-context **schema 2** and a Memhub build with
 explicit-root lookup-only serving, as detailed below.

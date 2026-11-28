@@ -106,6 +106,11 @@ func escalateReroute(ctx context.Context, env Env, c *verbCtx, gh *ghops.GH, out
 
 	issue.Decision = fromRoutingDecision(outcome.Decision)
 	issue.Attempts = fromRoutingHistory(outcome.History)
+	if issue.ReviewRisk != nil {
+		// A reroute cannot reattribute a named risk to the new routing.
+		issue.LastReviewVerdict, issue.ReviewedHeadOID = "", ""
+		issue.ReviewRisk, issue.RiskAcceptanceDigest = nil, ""
+	}
 	if err := c.save(); err != nil {
 		return nil, err
 	}

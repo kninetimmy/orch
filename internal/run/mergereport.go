@@ -43,6 +43,7 @@ type MergeReportResult struct {
 	NoCIStatement  string                 `json:"no_ci_statement,omitempty"`
 	RepairNumber   int                    `json:"repair_number,omitempty"`
 	CIException    *manifest.Verification `json:"ci_exception,omitempty"`
+	ResidualRisk   *state.ReviewRisk      `json:"residual_risk,omitempty"`
 }
 
 // MergeReport moves an approved, mergeable issue to awaiting-merge and
@@ -54,6 +55,7 @@ type MergeReportResult struct {
 // Before #517 that was the only path. The default still holds; an explicit
 // request-local human CI exception additionally accepts pending/failing data,
 // never a probe error, after validating the independently reviewed live head.
+// A named review risk always requires the default CI path.
 // Before #528 the ordinary path could pin a newer unreviewed live head. Now
 // both paths require the durable, successfully recorded review at that head.
 func MergeReport(ctx context.Context, env Env, reqJSON []byte) (*MergeReportResult, error) {
@@ -77,6 +79,9 @@ func MergeReport(ctx context.Context, env Env, reqJSON []byte) (*MergeReportResu
 		return nil, err
 	}
 	if req.CIException != nil {
+		if issue.ReviewRisk != nil {
+			return nil, fmt.Errorf("%w: manual CI cannot authorize a merge report with a named review risk", ErrMergeApproval)
+		}
 		if err := checkHumanCIException(c, req.CIException, CIExceptionStatement); err != nil {
 			return nil, err
 		}
@@ -98,6 +103,15 @@ func MergeReport(ctx context.Context, env Env, reqJSON []byte) (*MergeReportResu
 	}
 	if err := checkRepairReview(issue, pr.HeadRefOid); err != nil {
 		return nil, err
+	}
+	if issue.ReviewRisk != nil {
+		_, m, err := readRiskReview(ctx, c, gh, pr)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkRiskReviewMirror(pr, m, nil); err != nil {
+			return nil, err
+		}
 	}
 	var summary ghops.CISummary
 	var receipt *manifest.Verification
@@ -122,6 +136,11 @@ func MergeReport(ctx context.Context, env Env, reqJSON []byte) (*MergeReportResu
 		}
 	}
 
+	if issue.ReviewRisk != nil {
+		if err := confirmRiskPR(ctx, gh, pr); err != nil {
+			return nil, err
+		}
+	}
 	issue.ApprovedHeadOID = pr.HeadRefOid
 	issue.Phase = state.PhaseAwaitingMerge
 	if err := c.save(); err != nil {
@@ -159,6 +178,7 @@ func mergeReportResult(issue *state.Issue, pr ghops.PR, summary ghops.CISummary,
 		CI:             MergeReportCI{State: string(summary.State), Required: ciChecks(summary), Total: summary.Total},
 		ReviewCycles:   issue.ReviewCycles,
 		ConfigRevision: revision,
+		ResidualRisk:   issue.ReviewRisk,
 	}
 	if summary.State == ghops.CINoChecks {
 		result.NoCIStatement = "no required CI checks gate this merge (PRD §16)"

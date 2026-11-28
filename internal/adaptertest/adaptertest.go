@@ -181,11 +181,12 @@ func CheckRunVerbTokens(t *testing.T, skillGlob string) {
 // prose — either way, drift breaks the test instead of silently
 // documenting a wrong statement.
 var statementConstants = map[string]string{
-	run.ApprovalStatement:      "run.ApprovalStatement",
-	run.MergeApprovalStatement: "run.MergeApprovalStatement",
-	run.AbandonStatement:       "run.AbandonStatement",
-	run.CleanupStatement:       "run.CleanupStatement",
-	run.ResolveBlockStatement:  "run.ResolveBlockStatement",
+	run.ApprovalStatement:       "run.ApprovalStatement",
+	run.MergeApprovalStatement:  "run.MergeApprovalStatement",
+	run.RiskAcceptanceStatement: "run.RiskAcceptanceStatement",
+	run.AbandonStatement:        "run.AbandonStatement",
+	run.CleanupStatement:        "run.CleanupStatement",
+	run.ResolveBlockStatement:   "run.ResolveBlockStatement",
 }
 
 var statementLiteralPattern = regexp.MustCompile(`"statement":\s*"([a-z-]+)"`)
@@ -383,6 +384,7 @@ func CheckSelectionWireVersions(t *testing.T, deliverySkillPath, architectSkillP
 		"Copy `GateDoc.plan_digest` and the exact `GateDoc.target` into `approval`.",
 		fmt.Sprintf("Expect `ActivationResult` schema %d.", run.ActivationSchemaVersion),
 		fmt.Sprintf("Approval-contract v%d also refuses older approvals", run.ContractVersion),
+		fmt.Sprintf("Check `GateDoc.execution.version` is %d before approval", run.ContractVersion),
 		"v4/v5 remain inspectable, but lifecycle verbs and resume refuse to hot-migrate them",
 		fmt.Sprintf("Reject unsupported result versions: resolve-block v%d, block v%d, resume v%d.", run.ResolveBlockSchemaVersion, run.BlockSchemaVersion, run.ResumeSchemaVersion),
 		"Reject any other `schema_version` before reading or submitting a `Selection`.",
@@ -404,6 +406,31 @@ func CheckSelectionWireVersions(t *testing.T, deliverySkillPath, architectSkillP
 	status := fmt.Sprintf("`orch run status --json` returns `StatusDoc` schema_version `%d`; reject any other before reading its Selection-bearing run state.", run.StatusSchemaVersion)
 	if content := normalizeWhitespace(readFile(t, architectSkillPath)); !strings.Contains(content, normalizeWhitespace(status)) {
 		t.Errorf("%s does not contain status wire contract %q", architectSkillPath, status)
+	}
+}
+
+// CheckNamedReviewRiskGuidance checks the conditional gate and its upstream
+// handoff in each host's shipped instructions, not model behavior.
+func CheckNamedReviewRiskGuidance(t *testing.T, deliverySkillPath string, reviewers ...string) {
+	t.Helper()
+	skill := normalizeWhitespace(readFile(t, deliverySkillPath))
+	for _, phrase := range []string{
+		"Ordinary advisories need no acknowledgment",
+		"In the same question, replace the affirmative option with `Accept risk and merge`; keep `Not yet`",
+		fmt.Sprintf(`"risk_acceptance":{"risk_id":"<report risk_id>","statement":"%s"}`, run.RiskAcceptanceStatement),
+		"An already-MERGED named-risk PR can finish only from a prior recorded decision",
+	} {
+		if !strings.Contains(skill, normalizeWhitespace(phrase)) {
+			t.Errorf("%s omits named review risk guidance %q", deliverySkillPath, phrase)
+		}
+	}
+	for _, path := range reviewers {
+		content := normalizeWhitespace(readFile(t, path))
+		for _, phrase := range []string{"With an otherwise valid `approve`, you may name one residual risk", "its name, when it could arise, impact and recovery", "ordinary advisories"} {
+			if !strings.Contains(content, normalizeWhitespace(phrase)) {
+				t.Errorf("%s omits named review risk handoff %q", path, phrase)
+			}
+		}
 	}
 }
 

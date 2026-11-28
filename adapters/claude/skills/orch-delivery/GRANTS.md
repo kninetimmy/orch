@@ -139,6 +139,13 @@ Merge is the same request as a human merge approval, with:
 `<id>` is the grant's id. Still present the full merge report and judge it
 yourself before approving; the approval is fresh for every PR.
 
+Before named risks, the grant could approve any merge that cleared its
+existing stops. After, a report with `residual_risk` goes directly to the
+ordinary human merge gate, even in a grant-activated run. Do not submit grant
+approval for it; ask the human to accept the named risk and approve the exact
+PR head in the same answer. All existing grant stops still apply to no-risk
+reports.
+
 A refused grant approval fails with "autonomy grant cannot approve this: ...".
 That decision now waits for the user: present stderr verbatim, notify, and
 continue with independent issues. Never retry it as a human approval. The same

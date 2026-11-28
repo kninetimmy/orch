@@ -32,6 +32,8 @@ type ciExceptionGitHub struct {
 	noRequired               bool
 	failMirror, failMerge    bool
 	prReads, changeOnPRRead  int
+	mergeOnPRRead            int
+	checkMergeAttempt        func()
 	mutations, mergeAttempts int
 }
 
@@ -58,6 +60,9 @@ func (g *ciExceptionGitHub) Run(ctx context.Context, cmd execx.Cmd) (execx.Resul
 		g.prReads++
 		if g.changeOnPRRead == g.prReads {
 			g.head = strings.Repeat("e", 40)
+		}
+		if g.mergeOnPRRead == g.prReads {
+			g.mergeOutOfBand()
 		}
 		out = map[string]any{"number": 10, "state": g.prState, "title": "Fixture", "url": "https://github.com/o/r/pull/10",
 			"headRefName": g.branch, "baseRefName": "main", "headRefOid": g.head, "mergeStateStatus": "CLEAN", "mergedAt": g.mergedAt, "body": g.prBody}
@@ -106,6 +111,9 @@ func (g *ciExceptionGitHub) Run(ctx context.Context, cmd execx.Cmd) (execx.Resul
 		return execx.Result{}, nil
 	case "pr merge 10 --squash --match-head-commit " + g.head:
 		g.mergeAttempts++
+		if g.checkMergeAttempt != nil {
+			g.checkMergeAttempt()
+		}
 		if g.failMerge {
 			return execx.Result{ExitCode: 1, Stderr: "GitHub branch protection refused merge"}, nil
 		}
