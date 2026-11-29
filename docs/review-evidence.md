@@ -68,9 +68,29 @@ or repair again needs evidence for those criteria and fresh independent review.
 An old review cannot pin a newer head under either ordinary or manual-CI
 merge-report. Approval also requires both review audit writes to have succeeded;
 a partial write keeps evidence pending and cannot authorize a merge.
+Before the interrupted-audit recovery, a failed first body write could
+consume a review number with no audit entry. Now restore GitHub access
+and submit a fresh routed review of the stable live head. Only the latest
+reserved cycle missing in both bodies may be reused, after checking earlier
+history; a written issue record is retained even if its mirror lagged.
+Earlier gaps and contradictions still require investigation.
+Before the protected-history check, a lagging mirror was compared only on
+older cycle rows. The check then required matching review-evidence and
+risk-acceptance receipts. It still requires full copies of older review
+evidence to agree; named-risk acceptance now lives only on the linked
+issue and does not have a PR copy. Routine CI and fresh review formerly
+copied the issue audit without checking the open PR's protected receipts.
+Both still refuse changed or missing review-evidence copies before body
+writes, and now refuse a stray PR acceptance rather than removing it.
+A pending issue-first review still recovers through fresh routed review,
+not by polling CI, even when the issue holds an older acceptance.
 Integration-repair approval still requires its repair acknowledgment and fresh
 verification; a non-approving report may describe the missing repair evidence.
-Required CI and the separate human merge gate are unchanged.
+Required CI and the human merge gate remain separate from reviewing evidence.
+Before named risks, an approval could carry ordinary advisories but had no
+structured risk for human acceptance. Now an otherwise valid approval may
+name one [residual risk](named-review-risk.md); it joins the same protected
+review-evidence receipt, never replacing any required execution evidence.
 Review-cycle timestamps retain their existing second precision for comparison
 with GitHub's `mergedAt`; evidence receipts retain the same instant at full
 precision so sub-second collection times remain verifiable after reload.
@@ -89,6 +109,9 @@ binds the checkout, GitHub selector and repository ID at the plan gate and
 activation. Contract-3 runs remain inspectable, not executable with the new
 engine; finish with the original engine or abort and obtain fresh approval.
 The evidence-only review rules do not change.
+Named risks advance the approval contract from **4** to **5**, still with
+Review **4**. Older active runs remain inspectable, not executable with this
+engine. This fence applies to every lifecycle verb and resume, not just review.
 The optional review fields remain in state schema 6; manifest schema 5's
 generic verification format is unchanged. Contract-2 engines refuse contract-3
 runs before lifecycle saves could discard new fields/receipts. This engine

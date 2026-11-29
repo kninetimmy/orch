@@ -152,7 +152,7 @@ func PROpen(ctx context.Context, env Env, reqJSON []byte) (*PROpenResult, error)
 	if err := gh.SetIssueBody(ctx, issue.Number, issueBody); err != nil {
 		return nil, err
 	}
-	prBody, err := upsertCapped(prProse(issue, c.st.Run.Plan.Digest), m)
+	prBody, err := upsertCapped(prProse(issue, c.st.Run.Plan.Digest), prAuditManifest(m))
 	if err != nil {
 		return nil, err
 	}

@@ -100,6 +100,9 @@ type ReviewRequest struct {
 	// ExecutionEvidence identifies artifacts the routed reviewer evaluated, not
 	// commands for the engine to run. Attribution is not authenticated proof.
 	ExecutionEvidence []ExecutionEvidence `json:"execution_evidence,omitempty"`
+	// ResidualRisk is optional and can accompany only an otherwise valid
+	// approval. Advisory findings do not populate it automatically.
+	ResidualRisk *state.ResidualRisk `json:"residual_risk,omitempty"`
 	// Usage is adapter-reported model usage for this review cycle
 	// (PRD §21 "where available"); optional and best-effort. This is
 	// the reviewer's own usage — the cost of producing this review.
@@ -248,6 +251,26 @@ func Review(ctx context.Context, env Env, reqJSON []byte) (*ReviewResult, error)
 		return nil, fmt.Errorf("%w: no integration repair matches repair_number %d", ErrBadRequest, req.RepairNumber)
 	}
 
+	cycle := issue.ReviewCycles + 1
+	recovering := issue.ReviewAuditPending
+	var mirrorLag bool
+	var iss ghops.Issue
+	var m manifest.Manifest
+	if recovering {
+		iss, m, err = readIssueManifest(ctx, gh, issue.Number)
+		if err != nil {
+			return nil, err
+		}
+		cycle, mirrorLag, err = recoverReviewCycle(issue.ReviewCycles, m, pr.Body)
+		if err != nil {
+			return nil, err
+		}
+	}
+	risk, err := bindReviewRisk(c, req, cycle, reviewAt)
+	if err != nil {
+		return nil, err
+	}
+
 	// Before v4 every non-approving verdict spent a grant fix cycle. Now
 	// evidence-only stalls spend none; genuine request-changes still does.
 	fixCycle := ""
@@ -257,15 +280,30 @@ func Review(ctx context.Context, env Env, reqJSON []byte) (*ReviewResult, error)
 		}
 	}
 
+	if mirrorLag {
+		// Restore the previous issue-side record before reserving a new
+		// slot, so another interruption cannot strand the older history.
+		body, err := upsertCapped(pr.Body, prAuditManifest(m))
+		if err != nil {
+			return nil, err
+		}
+		if err := gh.SetPRBody(ctx, pr.Number, body); err != nil {
+			return nil, wrapAfterMutation(err)
+		}
+		pr.Body = body
+	}
+
 	if repair := latestRepair(issue); repair != nil {
 		// Invalidate even same-head evidence before saving a new verdict:
 		// either audit write can fail after a previously verified review.
 		repair.VerifiedHeadOID = ""
 	}
-	issue.ReviewCycles++
+	issue.ReviewCycles = cycle
+	issue.ReviewAuditPending = true
 	issue.LastReviewVerdict = req.Verdict
 	issue.ReviewedHeadOID = "" // partial audit writes cannot authorize a merge
-	needsReceipt := len(issue.PendingEvidence) > 0 || len(pending) > 0 || len(unverified) > 0 || len(req.ExecutionEvidence) > 0
+	issue.ReviewRisk, issue.RiskAcceptanceDigest = nil, ""
+	needsReceipt := len(issue.PendingEvidence) > 0 || len(pending) > 0 || len(unverified) > 0 || len(req.ExecutionEvidence) > 0 || risk != nil
 	// Do not discharge anything until both durable audit writes succeed.
 	issue.PendingEvidence = unionCriteria(issue.PendingEvidence, pending)
 	issue.EvidenceCriteria = unionCriteria(issue.EvidenceCriteria, unverified)
@@ -292,9 +330,11 @@ func Review(ctx context.Context, env Env, reqJSON []byte) (*ReviewResult, error)
 		return nil, err
 	}
 
-	iss, m, err := readIssueManifest(ctx, gh, issue.Number)
-	if err != nil {
-		return nil, wrapAfterMutation(err)
+	if !recovering {
+		iss, m, err = readIssueManifest(ctx, gh, issue.Number)
+		if err != nil {
+			return nil, wrapAfterMutation(err)
+		}
 	}
 	// Every entry this cycle writes is stamped with the PR's live head as
 	// the engine read it, not with the request's ReviewedHeadOID. The two
@@ -318,7 +358,7 @@ func Review(ctx context.Context, env Env, reqJSON []byte) (*ReviewResult, error)
 		At:        stamp,
 	})
 	if needsReceipt {
-		receipt, err := reviewEvidenceReceipt(req, pending, issue.ReviewCycles, pr.HeadRefOid, reviewAt.Format(time.RFC3339Nano))
+		receipt, err := reviewEvidenceReceipt(req, pending, issue.ReviewCycles, pr.HeadRefOid, reviewAt.Format(time.RFC3339Nano), risk)
 		if err != nil {
 			return nil, wrapAfterMutation(err)
 		}
@@ -328,6 +368,8 @@ func Review(ctx context.Context, env Env, reqJSON []byte) (*ReviewResult, error)
 		return nil, wrapAfterMutation(err)
 	}
 	issue.ReviewedHeadOID = pr.HeadRefOid
+	issue.ReviewAuditPending = false
+	issue.ReviewRisk = risk
 	issue.PendingEvidence = pending
 	if repair := latestRepair(issue); repair != nil {
 		// A failed issue/PR audit write must not make repair verification

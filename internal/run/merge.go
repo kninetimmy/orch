@@ -36,6 +36,8 @@ type MergeApproval struct {
 	// Repaired issues require an explicit acknowledgement of the latest
 	// authorization; a pre-repair approval cannot be replayed at the same OID.
 	RepairNumber int `json:"repair_number,omitempty"`
+	// On a named-risk report both assertions come from the same answer.
+	RiskAcceptance *RiskAcceptance `json:"risk_acceptance,omitempty"`
 }
 
 // MergeRequest asks to merge an approved, awaiting-merge issue, or separately
@@ -50,11 +52,12 @@ type MergeRequest struct {
 
 // MergeResult reports the completed merge.
 type MergeResult struct {
-	SchemaVersion int                     `json:"schema_version"`
-	IssueNumber   int                     `json:"issue_number"`
-	PRNumber      int                     `json:"pr_number"`
-	Merged        bool                    `json:"merged"`
-	ManualCIAudit []manifest.Verification `json:"manual_ci_audit,omitempty"`
+	SchemaVersion  int                     `json:"schema_version"`
+	IssueNumber    int                     `json:"issue_number"`
+	PRNumber       int                     `json:"pr_number"`
+	Merged         bool                    `json:"merged"`
+	ManualCIAudit  []manifest.Verification `json:"manual_ci_audit,omitempty"`
+	RiskAcceptance *manifest.Verification  `json:"risk_acceptance,omitempty"`
 }
 
 // Merge merges an approved PR at the human merge gate (PRD §12 steps
@@ -62,7 +65,8 @@ type MergeResult struct {
 // head OID the engine recorded at merge-report, which must still equal
 // the PR's live head — any drift fails closed. The verb is re-runnable
 // after a crash: if the PR already reads MERGED it skips the merge and
-// proceeds to closure confirmation and the phase transition.
+// proceeds to closure confirmation and the phase transition. For a named
+// review risk this requires the exact decision already recorded before merge.
 //
 // A grant approval (GrantMergeApprovalStatement) additionally passes every
 // grant stop (mergeGrant), requires passing required CI (no-checks is not
@@ -95,11 +99,25 @@ func Merge(ctx context.Context, env Env, reqJSON []byte) (*MergeResult, error) {
 		return nil, fmt.Errorf("%w: approval statement %q does not equal %q", ErrMergeApproval, req.Approval.Statement, MergeApprovalStatement)
 	}
 
-	c, err := loadVerb(env, req.IssueNumber, []state.Phase{state.PhaseAwaitingMerge}, false)
+	allowed := []state.Phase{state.PhaseAwaitingMerge}
+	if req.Approval.RiskAcceptance != nil {
+		allowed = append(allowed, state.PhaseMerged) // exact retry after closure
+	}
+	c, err := loadVerb(env, req.IssueNumber, allowed, false)
 	if err != nil {
 		return nil, err
 	}
 	issue := c.issue()
+	namedRisk := issue.ReviewRisk != nil
+	if namedRisk && byGrant {
+		return nil, grantStop("named review risk requires explicit human acceptance and merge approval")
+	}
+	if namedRisk && req.CIException != nil {
+		return nil, fmt.Errorf("%w: manual CI cannot authorize a merge with a named review risk", ErrMergeApproval)
+	}
+	if err := checkRiskApproval(c, req.Approval); err != nil {
+		return nil, err
+	}
 	if req.Approval.PRNumber != issue.PRNumber {
 		return nil, fmt.Errorf("%w: approval pr_number %d does not match issue #%d's PR %d", ErrMergeApproval, req.Approval.PRNumber, issue.Number, issue.PRNumber)
 	}
@@ -147,30 +165,40 @@ func Merge(ctx context.Context, env Env, reqJSON []byte) (*MergeResult, error) {
 	if pr.State != "OPEN" && pr.State != "MERGED" {
 		return nil, fmt.Errorf("%w: PR #%d is %s, not OPEN or MERGED", ErrMergeApproval, pr.Number, pr.State)
 	}
-	var summary ghops.CISummary
-	if req.CIException != nil {
-		iss, m, observed, err := observeManualCI(ctx, c, gh, pr, req.CIException)
+	if namedRisk {
+		if issue.Phase == state.PhaseMerged && pr.State != "MERGED" {
+			return nil, fmt.Errorf("%w: recorded merged PR #%d is not MERGED; investigate before proceeding", ErrMergeApproval, pr.Number)
+		}
+		m, err := prepareRiskMerge(ctx, c, gh, pr, req.Approval)
 		if err != nil {
 			return nil, err
 		}
-		summary = observed
+		if issue.Phase == state.PhaseMerged {
+			return mergeResult(issue, m), nil
+		}
+	}
+	if req.CIException != nil {
+		iss, m, summary, err := observeManualCI(ctx, c, gh, pr, req.CIException)
+		if err != nil {
+			return nil, err
+		}
 		if _, err := recordManualCI(ctx, c, gh, iss, pr, m, summary, req.CIException); err != nil {
 			return nil, err
 		}
 	}
 
 	if pr.State != "MERGED" {
-		if req.CIException == nil {
-			summary, err = gh.RequiredCI(ctx, issue.PRNumber)
+		if req.CIException == nil && !namedRisk {
+			summary, err := gh.RequiredCI(ctx, issue.PRNumber)
 			if err != nil {
 				return nil, err
 			}
-		}
-		if byGrant && summary.State != ghops.CIPassing {
-			return nil, grantStop("required CI is %s, not passing", summary.State)
-		}
-		if err := requireMergeableCI(summary.State); err != nil && req.CIException == nil {
-			return nil, err
+			if byGrant && summary.State != ghops.CIPassing {
+				return nil, grantStop("required CI is %s, not passing", summary.State)
+			}
+			if err := requireMergeableCI(summary.State); err != nil {
+				return nil, err
+			}
 		}
 		if byGrant {
 			files, err := gh.PRFiles(ctx, issue.PRNumber, issue.ApprovedHeadOID)
@@ -186,12 +214,21 @@ func Merge(ctx context.Context, env Env, reqJSON []byte) (*MergeResult, error) {
 				return nil, grantStop("%v", err)
 			}
 		}
-		if err := gh.MergePR(ctx, issue.PRNumber, c.cfg.Merge.Strategy, issue.ApprovedHeadOID, ghops.ExplicitConfirmation()); err != nil {
+		if namedRisk {
+			err = gh.MergePRDirect(ctx, pr, c.cfg.Merge.Strategy, ghops.ExplicitConfirmation())
+		} else {
+			err = gh.MergePR(ctx, issue.PRNumber, c.cfg.Merge.Strategy, issue.ApprovedHeadOID, ghops.ExplicitConfirmation())
+		}
+		if err != nil {
+			if namedRisk {
+				return nil, fmt.Errorf("%w; a submitted direct merge may still complete. %s", err, riskMergeRetryGuidance)
+			}
 			if req.CIException != nil {
 				return nil, wrapAfterMutation(err) // The CI acceptance audit was already written.
 			}
 			return nil, err
 		}
+		// No submission path treats a successful command as confirmation.
 		merged, err := gh.PR(ctx, issue.PRNumber)
 		if err != nil {
 			return nil, wrapAfterMutation(err)
@@ -227,6 +264,15 @@ func finishMerge(ctx context.Context, c *verbCtx, gh *ghops.GH, pr ghops.PR, app
 	iss, m, err := readIssueManifest(ctx, gh, issue.Number)
 	if err != nil {
 		return nil, wrapAfterMutation(err)
+	}
+	if issue.ReviewRisk != nil {
+		receipt, err := riskAcceptanceReceipt(issue, m)
+		if err != nil {
+			return nil, wrapAfterMutation(err)
+		}
+		if err := checkRecordedRiskAcceptance(issue, receipt); err != nil {
+			return nil, wrapAfterMutation(err)
+		}
 	}
 	if iss.State == "OPEN" {
 		if err := gh.CloseIssue(ctx, issue.Number, ghops.ExplicitConfirmation()); err != nil {
@@ -288,6 +334,10 @@ func finishMerge(ctx context.Context, c *verbCtx, gh *ghops.GH, pr ghops.PR, app
 		return nil, err
 	}
 
+	return mergeResult(issue, m), nil
+}
+
+func mergeResult(issue *state.Issue, m manifest.Manifest) *MergeResult {
 	result := &MergeResult{
 		SchemaVersion: MergeSchemaVersion,
 		IssueNumber:   issue.Number,
@@ -298,6 +348,9 @@ func finishMerge(ctx context.Context, c *verbCtx, gh *ghops.GH, pr ghops.PR, app
 		if manualCIAuditPattern.MatchString(v.Name) {
 			result.ManualCIAudit = append(result.ManualCIAudit, v)
 		}
+		if issue.ReviewRisk != nil && v.Name == riskAcceptanceName(issue) {
+			result.RiskAcceptance = &v
+		}
 	}
-	return result, nil
+	return result
 }

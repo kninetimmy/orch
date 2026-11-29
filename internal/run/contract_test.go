@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -330,26 +331,30 @@ func TestContractOneRunRemainsInspectionOnly(t *testing.T) {
 	script.AssertExhausted()
 }
 
-func TestContractThreeRunRemainsInspectionOnly(t *testing.T) {
-	root := setupDeliveryRepo(t, "r1", []state.Issue{fixtureIssue("a", 1, state.PhaseWorktreeReady)})
-	st := loadRun(t, root)
-	st.Run.Plan.ContractVersion = 3 // The immediate predecessor on the same state schema.
-	if err := state.Save(root, st); err != nil {
-		t.Fatal(err)
-	}
-	before := stateBytes(t, root)
-	env := ghEnv(root, &execxtest.Script{T: t})
-	doc, err := Status(t.Context(), env)
-	if err != nil || doc.Run.Plan.ContractVersion != 3 {
-		t.Fatalf("contract-3 inspection = %+v, %v", doc, err)
-	}
-	if _, err := loadVerb(env, 1, []state.Phase{state.PhaseWorktreeReady}, false); !errors.Is(err, ErrBadApproval) {
-		t.Fatalf("contract-3 lifecycle: %v", err)
-	}
-	if _, err := resumeLoad(env); !errors.Is(err, ErrBadApproval) {
-		t.Fatalf("contract-3 resume: %v", err)
-	}
-	if string(before) != string(stateBytes(t, root)) {
-		t.Fatal("contract-3 refusal migrated or changed state")
+func TestPreviousContractsRemainInspectionOnly(t *testing.T) {
+	for _, version := range []int{3, 4} {
+		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
+			root := setupDeliveryRepo(t, "r1", []state.Issue{fixtureIssue("a", 1, state.PhaseWorktreeReady)})
+			st := loadRun(t, root)
+			st.Run.Plan.ContractVersion = version
+			if err := state.Save(root, st); err != nil {
+				t.Fatal(err)
+			}
+			before := stateBytes(t, root)
+			env := ghEnv(root, &execxtest.Script{T: t})
+			doc, err := Status(t.Context(), env)
+			if err != nil || doc.Run.Plan.ContractVersion != version {
+				t.Fatalf("prior contract inspection = %+v, %v", doc, err)
+			}
+			if _, err := loadVerb(env, 1, []state.Phase{state.PhaseWorktreeReady}, false); !errors.Is(err, ErrBadApproval) {
+				t.Fatalf("prior contract lifecycle: %v", err)
+			}
+			if _, err := resumeLoad(env); !errors.Is(err, ErrBadApproval) {
+				t.Fatalf("prior contract resume: %v", err)
+			}
+			if string(before) != string(stateBytes(t, root)) {
+				t.Fatal("prior contract refusal migrated or changed state")
+			}
+		})
 	}
 }

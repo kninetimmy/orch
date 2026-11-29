@@ -38,8 +38,9 @@ func executionArtifact(head string) ExecutionEvidence {
 // artifact fetch or inferred execution permission can slip into this path.
 func recordEvidenceReview(t *testing.T, root, body string, req ReviewRequest) string {
 	t.Helper()
+	pr := readinessPRCall(t, twoCriteriaIssue(state.PhaseInReview), req.ReviewedHeadOID, "OPEN", body)
 	calls := []execxtest.Call{
-		ghAuth(), ghPRViewCall(10, "OPEN", req.ReviewedHeadOID),
+		ghAuth(), pr,
 		ghIssueViewCall(t, 1, "OPEN", body), ghSetIssueBodyCall(1), ghSetPRBodyCall(10),
 	}
 	if req.Verdict == VerdictNeedsEvidence {
@@ -53,7 +54,11 @@ func recordEvidenceReview(t *testing.T, root, body string, req ReviewRequest) st
 	if res.Verdict != req.Verdict {
 		t.Fatalf("result = %+v", res)
 	}
-	return script.StdinAt(3)
+	posted := script.StdinAt(3)
+	if script.StdinAt(4) != posted {
+		t.Fatal("successful evidence review did not mirror the same audit")
+	}
+	return posted
 }
 
 func refuseEvidenceReview(t *testing.T, root string, req ReviewRequest, want error, calls ...execxtest.Call) {
@@ -177,7 +182,8 @@ func TestEvidenceRecoveryPartialAuditWriteCannotDischargeRequest(t *testing.T) {
 			body := recordEvidenceReview(t, root, twoCriteriaBody(t), evidenceReview(VerdictNeedsEvidence, JudgmentUnverified))
 			req := evidenceReview(VerdictApprove, JudgmentSatisfied)
 			req.ExecutionEvidence = []ExecutionEvidence{executionArtifact(readinessHead)}
-			calls := []execxtest.Call{ghAuth(), ghPRViewCall(10, "OPEN", readinessHead), ghIssueViewCall(t, 1, "OPEN", body)}
+			pr := readinessPRCall(t, twoCriteriaIssue(state.PhaseInReview), readinessHead, "OPEN", body)
+			calls := []execxtest.Call{ghAuth(), pr, ghIssueViewCall(t, 1, "OPEN", body)}
 			failure := ghSetIssueBodyCall(1)
 			if target == "PR" {
 				calls = append(calls, failure)
@@ -399,7 +405,7 @@ func TestExecutionEvidenceValidation(t *testing.T) {
 
 func TestEvidenceHistoryRetentionAndGrantAccounting(t *testing.T) {
 	req := evidenceReview(VerdictNeedsEvidence, JudgmentUnverified)
-	receipt, err := reviewEvidenceReceipt(req, []int{2}, 1, readinessHead, fixedNow().Format("2006-01-02T15:04:05Z07:00"))
+	receipt, err := reviewEvidenceReceipt(req, []int{2}, 1, readinessHead, fixedNow().Format("2006-01-02T15:04:05Z07:00"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

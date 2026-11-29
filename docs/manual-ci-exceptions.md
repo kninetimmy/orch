@@ -5,6 +5,13 @@ The CLI cannot authenticate a human: as with ordinary approval, the Architect
 must obtain an actual affirmative answer and record its author and time. Never
 infer that answer from a stalled runner, a grant, a prior receipt or a merged PR.
 
+Before named review risks, either manual path could apply to any otherwise
+eligible reviewed PR. Now both paths apply only to reviews with no named risk.
+For a [named review risk](named-review-risk.md), neither a CI exception nor an
+already-merged acknowledgment can supply prior human acceptance. Use ordinary
+CI eligibility and the combined human decision; if the PR is already merged,
+only an exact retry of a prior recorded decision can finish.
+
 ## Before and after
 
 | Before #517 | After |
@@ -138,6 +145,13 @@ Neither path implicitly deletes artifacts or completes a run.
 ## Audit, retries and compatibility
 
 The issue is the durable audit home; only an **OPEN** PR receives a mirror.
+The shared writer formerly copied the issue audit over the PR without
+checking protected review receipts. The subsequent guard compared both
+review-evidence and named-risk acceptance across both bodies. Review
+evidence still has to match in full; acceptance now lives on the linked
+issue alone. A stray PR acceptance is preserved and refused. The manual-CI
+retry may still reconcile its own one-sided receipt, not a conflict in
+protected review history.
 Engine-owned `ci-exception-N` and `merged-acknowledgment-N` entries retain the
 run/issue/PR/URL/full head, actor, actual decision time, reason, repair generation,
 statement, full observed CI and engine observation time; acknowledgment also
@@ -162,9 +176,11 @@ human decision. After a completed open-PR merge, ordinary matching-pin crash
 recovery remains available; unpinned out-of-band merges require the distinct
 acknowledgment above.
 
-State remains schema 6, approval contract 2, manifest 5 and request schemas 1.
-Existing compatible active runs opt in without changing approved plan text,
-digest or execution fingerprint. Incompatible/older runs retain their refusal:
+At #517, state remained schema 6, approval contract 2, manifest 5 and request
+schemas 1. Compatible active runs could opt in without changing approved plan
+text, digest or execution fingerprint. With named risks, the current execution
+contract is 5; the manual request schemas and manifest/state schemas stay the
+same. Incompatible/older runs retain their refusal:
 use their original engine or abort and re-plan. Older engines reject the new
 request fields; no persisted permission can be silently dropped into authority.
 An older engine may not preserve the new audit details under its old body-cap
@@ -188,7 +204,7 @@ edits cannot establish real human identity or independently prove provenance.
 | `MergeReportRequest`/`Result`, `MergeReport`, `mergeReportResult` | Optional schema-1 `ci_exception` records a receipt before the ordinary head pin/needs-human gate. Default open-PR/approving-review/CI requirements remain. Results keep real CI plus the receipt. Pure readiness previews cannot manufacture it or authorize a merge. |
 | `MergeRequest`/`Result`, `Merge`, `finishMerge`, existing `metrics.Event` | Optional schema-1 `ci_exception` still requires separately confirmed `approve-merge`; it cannot accompany grant approval. Separate `merged_acknowledgment` authorizes only reviewed already-merged closure. Ordinary closure/status/metrics and separate cleanup remain; acknowledgment's merge observation carries a reason marker and no fabricated prior `approval_source`. Already-merged ordinary retries now also refuse a differing live head; the post-merge read verifies the exact pinned head before any delivery bookkeeping. |
 | `acknowledgeMerged`, `outOfBandMergeReason`, `reconcilePROpen` | Adds explicit recovery of only the corresponding known operational block. The historical reason remains byte-stable for existing runs. Resume's classification, no approval adoption, phase/decision behavior and observations remain unchanged without the explicit request. |
-| `recordManualCI`, `manualCIRecord`, `manualCIAuditPattern`, `withoutManualCIAudit` | New append-only, non-authorizing receipt snapshots; exact retries deduplicate, changed observations append. Only receipt differences may be repaired after a partial mirror write; all other canonical audit evidence must agree. Neither receipt discovery nor removal for comparison grants authority. |
+| `recordManualCI`, `manualCIRecord`, `manualCIAuditPattern`, `withoutManualCIAudit` | Append-only, non-authorizing receipt snapshots; exact retries deduplicate, changed observations append. Only manual-CI receipt differences may be repaired after a partial mirror write. Other canonical mirrored evidence, including full review receipts, must still agree; the former dual-body acceptance check now uses the shared issue-only projection for comparison and PR size preflight. Neither receipt discovery nor exclusion from comparison grants authority. |
 | `manifestbody.go`: `engineVerificationNames`, `rejectEngineOwnedNames`, `upsertCapped`, `writeManifest`; `Manifest.Verification` | Existing singleton ownership remains; both caller-verification verbs additionally reserve **every** numbered manual receipt. Body rotation still removes ordinary details, but protects all manual decision/evidence details; oversized protected bodies fail. Issue durability, OPEN-only PR mirroring, verification shape, manifest schema/render/parser and its non-cryptographic limitation are unchanged. |
 | `loadVerb`, configuration/compatibility, state and approval contracts | Reused unchanged; lock, stopped-run, effective-configuration, state6/contract2 and phase refusals remain. No state permission, migration, plan/fingerprint rewrite, routing change or new phase. Acknowledgment sets only the delivered reviewed head/merged phase and clears its eligible blocked reason; original histories stay. |
 | `Complete`/`terminalCounts`, cleanup, abandonment, repair, grants, guards and git/gh helpers | Runtime cleanup/completion/counting remain unchanged: delivered reviewed head marks merged work, all issues must be cleaned, primary must be clean/default and fast-forward. The comment now includes acknowledgment as another source of that delivered-head pin. Repair still invalidates reviews/approvals and needs new decisions. Grant, hook, containment, signing and GitHub-protection boundaries are not relaxed; no helpers gain bypass flags. |

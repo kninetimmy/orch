@@ -133,7 +133,8 @@ func (g *GH) SetPRBody(ctx context.Context, number int, body string) error {
 	return err
 }
 
-// MergePR merges an approved PR with the configured strategy. It is
+// MergePR uses ordinary gh pr merge, which may defer through a GitHub
+// merge queue; callers requiring a direct merge use MergePRDirect. It is
 // only ever invoked after the human merge gate (PRD §8), which since
 // #353 an autonomy grant may pass for the human, and requires
 // ExplicitConfirmation. headOID pins the commit the human approved

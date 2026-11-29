@@ -174,7 +174,10 @@ func nextIssue(run *state.Run, issue *state.Issue) NextAction {
 		a.Action, a.Reason = "implement", "The routed executor has been dispatched; no PR is recorded yet."
 		a.Prerequisites = []string{"Implement only the approved work in the issue worktree, run required tests, commit and push. `orch run pr-open` requires verification evidence, a clean worktree, commits ahead of origin/default and no existing open PR."}
 	case state.PhasePROpen, state.PhaseInReview:
-		if issue.Phase == state.PhaseInReview && checkApprovingReview(issue) == nil {
+		if issue.ReviewAuditPending {
+			a.Action, a.Reason = "review", "The last review audit was interrupted; no completed review can be relied on from that attempt."
+			a.Prerequisites = []string{"Restore GitHub access and record a fresh routed review of the current live head with `orch run review`; it reconciles only the latest reserved audit slot. Missing or contradictory earlier history requires investigation, not an invented review."}
+		} else if issue.Phase == state.PhaseInReview && checkApprovingReview(issue) == nil {
 			a.Action, a.Reason = "merge-report", "An approving review is recorded, but no merge report has pinned the live head yet."
 			a.Prerequisites = []string{"`orch run merge-report` must verify the PR is open and required CI is passing or explicitly absent, then pin its live head and present the report to the human. This guidance has not performed those checks."}
 		} else if issue.LastReviewVerdict == VerdictNeedsEvidence {
@@ -195,9 +198,18 @@ func nextIssue(run *state.Run, issue *state.Issue) NextAction {
 		}
 	case state.PhaseAwaitingMerge:
 		a.Action, a.Reason = "merge", "A merge report pinned this PR at the merge gate; it is not permission to merge."
+		if issue.RiskAcceptanceDigest != "" {
+			a.Reason = "A named-risk merge decision is checkpointed; an open PR does not rule out an earlier direct merge."
+			a.Prerequisites = []string{riskMergeRetryGuidance}
+			a.ApprovalRequired = "Use the exact recorded acceptance and approval; neither new approval nor same-head repair replaces it."
+			break
+		}
 		a.Prerequisites = []string{"Present the report and obtain a separate approval before `orch run merge`; the engine must still verify the live PR head/required CI and confirm merge and issue closure."}
 		a.Prerequisites = append(a.Prerequisites, "If integration is needed even at this unchanged pinned head, obtain explicit human/Architect authorization and use `orch run repair` (docs/decision-block-recovery.md). It clears the old pin/verdict before writes and requires verification, fresh review/CI, a new merge report and new merge approval; resume alone does not authorize repair.")
 		a.ApprovalRequired = fmt.Sprintf("Fresh human approval for PR #%d at head %s with statement %q (or a separately valid existing grant contract, not evaluated here).", issue.PRNumber, issue.ApprovedHeadOID, MergeApprovalStatement)
+		if issue.ReviewRisk != nil {
+			a.ApprovalRequired = fmt.Sprintf("%s PR #%d, head %s.", riskApprovalGuidance, issue.PRNumber, issue.ApprovedHeadOID)
+		}
 		if repair := latestRepair(issue); repair != nil {
 			a.ApprovalRequired += fmt.Sprintf(" Approval must acknowledge repair_number %d and be dated after %s.", repair.Number, repair.At)
 		}

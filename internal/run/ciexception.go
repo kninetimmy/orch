@@ -198,7 +198,7 @@ func recordManualCI(ctx context.Context, c *verbCtx, gh *ghops.GH, iss ghops.Iss
 		return nil, err
 	}
 	if pr.State == "OPEN" {
-		if _, err := upsertCapped(pr.Body, m); err != nil {
+		if _, err := upsertCapped(pr.Body, prAuditManifest(m)); err != nil {
 			return nil, err
 		}
 	}
@@ -220,6 +220,9 @@ func acknowledgeMerged(ctx context.Context, env Env, req MergeRequest) (*MergeRe
 		return nil, err
 	}
 	issue := c.issue()
+	if issue.ReviewRisk != nil {
+		return nil, fmt.Errorf("%w: acknowledgment cannot supply prior acceptance of a named review risk; only an exact recorded merge retry can finish it", ErrBadApproval)
+	}
 	approval := req.MergedAcknowledgment
 	if err := checkHumanCIException(c, approval, MergedAcknowledgmentStatement); err != nil {
 		return nil, err

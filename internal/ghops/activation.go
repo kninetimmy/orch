@@ -1,9 +1,7 @@
 package ghops
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
@@ -27,40 +25,10 @@ func (g *GH) ForTarget(target RepoTarget) (*ActivationRepo, error) {
 	return &ActivationRepo{gh: g, host: target.Host, id: target.ID}, nil
 }
 
-// gh api selects authentication and the GraphQL endpoint by --hostname. All
-// variables (including long issue bodies) are JSON over stdin, not gh field
-// flags or owner/repo placeholders. Never retry via a name-based API.
+// Activation calls stay bound to the approved host and node ID; never retry
+// via a name-based API.
 func (r *ActivationRepo) graphql(ctx context.Context, operation, query string, variables map[string]any, out any) error {
-	where := "GitHub " + operation + " on " + r.host
-	request, err := json.Marshal(map[string]any{
-		"operationName": operation, "query": query, "variables": variables,
-	})
-	if err != nil {
-		return fmt.Errorf("%s: encode GraphQL request: %w", where, err)
-	}
-	stdout, err := r.gh.ghStdin(ctx, bytes.NewReader(request), "api", "graphql", "--hostname", r.host,
-		"--method", "POST", "--header", "Content-Type: application/json", "--input", "-")
-	if err != nil {
-		return fmt.Errorf("%s: %w", where, err)
-	}
-	var response struct {
-		Data   json.RawMessage
-		Errors []struct{ Message string }
-	}
-	if err := json.Unmarshal([]byte(stdout), &response); err != nil {
-		return fmt.Errorf("%s: decode GraphQL response: %w", where, err)
-	}
-	// Reject partial data as well as a complete error, even on a zero exit.
-	if len(response.Errors) != 0 {
-		return fmt.Errorf("%s: GraphQL error: %q", where, response.Errors[0].Message)
-	}
-	if len(response.Data) == 0 || bytes.Equal(response.Data, []byte("null")) {
-		return fmt.Errorf("%s: missing GraphQL data", where)
-	}
-	if err := json.Unmarshal(response.Data, out); err != nil {
-		return fmt.Errorf("%s: decode GraphQL data: %w", where, err)
-	}
-	return nil
+	return r.gh.graphql(ctx, r.host, operation, query, variables, out)
 }
 
 type activationLabel struct{ ID, Name string }

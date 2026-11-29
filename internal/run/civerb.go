@@ -43,7 +43,8 @@ type CIResult struct {
 // audit record under the singleton verification "required-ci", replacing
 // the previous entry by name so polling never grows the body. It makes
 // no phase change; the only mutations are the two body writes, so a
-// failure leaves the run unchanged and a re-run converges.
+// failure leaves the run unchanged. Ordinary CI snapshot differences
+// converge on a re-run; conflicting protected receipts need investigation.
 func CI(ctx context.Context, env Env, reqJSON []byte) (*CIResult, error) {
 	var req CIRequest
 	if err := decodeRequest(reqJSON, &req); err != nil {

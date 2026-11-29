@@ -170,6 +170,12 @@ tradeoff only with new evidence that changes the assessment. Acceptance
 criteria, required checks, security rules and independent review remain
 mandatory.
 
+With an otherwise valid `approve`, you may name one residual risk the human
+must explicitly accept at the merge gate. Label it `residual_risk` and give
+its name, when it could arise, impact and recovery. Keep ordinary advisories
+separate; they do not require acknowledgment. Use the normal non-approving
+verdict for blocking findings, missing evidence or unsatisfied criteria.
+
 Produce **one consolidated report** per review cycle — do not report findings
 piecemeal across several messages. State a clear verdict (`approve`,
 `request-changes` or `needs-evidence`) and the reasoning behind it, covering every area above that

@@ -36,6 +36,7 @@ type reviewEvidenceRecord struct {
 	Judgments         []CriterionJudgment `json:"judgments"`
 	ExecutionEvidence []ExecutionEvidence `json:"execution_evidence,omitempty"`
 	PendingCriteria   []int               `json:"pending_criteria,omitempty"`
+	ResidualRisk      *state.ReviewRisk   `json:"residual_risk,omitempty"`
 }
 
 func reviewVerdict(v string) bool {
@@ -115,7 +116,7 @@ func checkReviewEvidenceReceipt(issue *state.Issue, m manifest.Manifest, cycle m
 		}
 	}
 	if receipt == nil {
-		if cycle.Result == VerdictNeedsEvidence || len(issue.PendingEvidence) > 0 {
+		if cycle.Result == VerdictNeedsEvidence || len(issue.PendingEvidence) > 0 || issue.ReviewRisk != nil {
 			return fmt.Errorf("audit evidence %s is missing", name)
 		}
 		return nil
@@ -136,6 +137,11 @@ func checkReviewEvidenceReceipt(issue *state.Issue, m manifest.Manifest, cycle m
 	if err != nil || cycleErr != nil || !at.Truncate(time.Second).Equal(cycleAt) {
 		return fmt.Errorf("audit evidence %s has invalid or contradictory timestamps", name)
 	}
+	risk := record.ResidualRisk
+	if (risk == nil) != (issue.ReviewRisk == nil) ||
+		(risk != nil && (*risk != *issue.ReviewRisk || risk.ReviewedAt != receipt.At)) {
+		return fmt.Errorf("audit evidence %s contradicts the recorded named review risk", name)
+	}
 	req := ReviewRequest{Judgments: record.Judgments, ExecutionEvidence: record.ExecutionEvidence}
 	pending, err := checkExecutionEvidence(issue, req, receipt.CommitOID, at)
 	if err != nil || !slices.Equal(pending, issue.PendingEvidence) {
@@ -151,8 +157,8 @@ func checkReviewEvidenceReceipt(issue *state.Issue, m manifest.Manifest, cycle m
 	return nil
 }
 
-func reviewEvidenceReceipt(req ReviewRequest, pending []int, cycle int, head, stamp string) (manifest.Verification, error) {
-	detail, err := json.Marshal(reviewEvidenceRecord{req.Judgments, req.ExecutionEvidence, pending})
+func reviewEvidenceReceipt(req ReviewRequest, pending []int, cycle int, head, stamp string, risk *state.ReviewRisk) (manifest.Verification, error) {
+	detail, err := json.Marshal(reviewEvidenceRecord{req.Judgments, req.ExecutionEvidence, pending, risk})
 	return manifest.Verification{
 		Name: fmt.Sprintf("review-evidence-%d", cycle), Result: req.Verdict,
 		Detail: string(detail), CommitOID: head, At: stamp,

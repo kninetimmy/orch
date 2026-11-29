@@ -2,8 +2,10 @@ package run
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 
 	"github.com/kninetimmy/orch/internal/ghops"
 	"github.com/kninetimmy/orch/internal/manifest"
@@ -142,8 +144,8 @@ func prHeadOID(pr *ghops.PR) string {
 // (abandon.go). Before #353 that was the whole set; plan-approval
 // (activate.go) and merge-approval (merge.go), which name a grant
 // approval, joined it so a caller can neither forge nor overwrite one.
-// Numbered manual CI receipts are also reserved (manualCIAuditPattern), but
-// append history rather than replacing a singleton.
+// Numbered manual CI and named-risk receipts are also reserved, but append
+// history rather than replacing a singleton.
 var engineVerificationNames = map[string]bool{
 	"required-ci":     true,
 	"merge":           true,
@@ -172,12 +174,13 @@ var acceptanceCriterionNamePattern = regexp.MustCompile(`^acceptance-criterion-[
 // rejectEngineOwnedNames fails closed with ErrBadRequest naming the
 // first verification in vs whose name collides with an engine-owned
 // singleton, a review-cycle-N entry, or an acceptance-criterion-N
-// judgment or numbered manual CI/evidence receipt, so engine-written entries cannot be
+// judgment or numbered manual CI/evidence/risk receipt, so engine-written entries cannot be
 // quietly overwritten — or quietly duplicated — by a caller-supplied
 // verification of the same name.
 func rejectEngineOwnedNames(vs []manifest.Verification) error {
 	for _, v := range vs {
-		if engineVerificationNames[v.Name] || reviewCycleNamePattern.MatchString(v.Name) || acceptanceCriterionNamePattern.MatchString(v.Name) || manualCIAuditPattern.MatchString(v.Name) || reviewEvidenceNamePattern.MatchString(v.Name) {
+		if engineVerificationNames[v.Name] || reviewCycleNamePattern.MatchString(v.Name) || acceptanceCriterionNamePattern.MatchString(v.Name) ||
+			manualCIAuditPattern.MatchString(v.Name) || reviewEvidenceNamePattern.MatchString(v.Name) || riskAcceptanceNamePattern.MatchString(v.Name) {
 			return fmt.Errorf("%w: verification name %q is engine-owned and cannot be supplied by a caller", ErrBadRequest, v.Name)
 		}
 	}
@@ -221,6 +224,7 @@ func readIssueManifest(ctx context.Context, gh *ghops.GH, number int) (ghops.Iss
 // receipts now retain their complete decisions and CI snapshots.
 // Before #528 review details were all eligible; numbered review-evidence
 // receipts now also retain every judgment/reason and execution artifact identity.
+// Named risk decisions retain their full numbered receipts on the issue.
 // If the remaining body will not fit it fails closed naming
 // GitHub's hard limit and the offending size.
 func upsertCapped(existing string, m manifest.Manifest) (string, error) {
@@ -234,10 +238,11 @@ func upsertCapped(existing string, m manifest.Manifest) (string, error) {
 	trimmed := m
 	trimmed.Verifications = append([]manifest.Verification(nil), m.Verifications...)
 	for i := range trimmed.Verifications {
-		if trimmed.Verifications[i].Detail == "" || manualCIAuditPattern.MatchString(trimmed.Verifications[i].Name) || reviewEvidenceNamePattern.MatchString(trimmed.Verifications[i].Name) {
+		v := &trimmed.Verifications[i]
+		if v.Detail == "" || manualCIAuditPattern.MatchString(v.Name) || reviewEvidenceNamePattern.MatchString(v.Name) || riskAcceptanceNamePattern.MatchString(v.Name) {
 			continue
 		}
-		trimmed.Verifications[i].Detail = ""
+		v.Detail = ""
 		body, err = manifest.Upsert(existing, trimmed)
 		if err != nil {
 			return "", err
@@ -249,11 +254,26 @@ func upsertCapped(existing string, m manifest.Manifest) (string, error) {
 	return "", fmt.Errorf("%w: rendered body is %d characters after dropping every verification detail; GitHub rejects bodies over %d", ErrBodyTooLarge, len(body), githubBodyLimit)
 }
 
+// prAuditManifest is the projection of the durable issue record onto its PR.
+// Never apply it to a snapshot read from the PR: a stray acceptance must fail comparison.
+func prAuditManifest(m manifest.Manifest) manifest.Manifest {
+	m.Verifications = slices.DeleteFunc(slices.Clone(m.Verifications), func(v manifest.Verification) bool {
+		return riskAcceptanceNamePattern.MatchString(v.Name)
+	})
+	return m
+}
+
 // writeManifest applies m to the issue body (the durable audit home) and,
 // when pr is open, mirrors it onto the PR body (the active surface),
-// each under the body cap. A nil pr, or a non-open PR, writes only the
-// issue body.
+// each under the body cap. Protected receipts must agree before either
+// body write. A nil pr, or a non-open PR, writes only the issue body.
 func writeManifest(ctx context.Context, gh *ghops.GH, issue ghops.Issue, pr *ghops.PR, m manifest.Manifest) error {
+	mirror := pr != nil && pr.State == "OPEN"
+	if mirror {
+		if err := checkProtectedReviewMirror(issue, *pr); err != nil {
+			return err
+		}
+	}
 	issueBody, err := upsertCapped(issue.Body, m)
 	if err != nil {
 		return err
@@ -261,8 +281,8 @@ func writeManifest(ctx context.Context, gh *ghops.GH, issue ghops.Issue, pr *gho
 	if err := gh.SetIssueBody(ctx, issue.Number, issueBody); err != nil {
 		return err
 	}
-	if pr != nil && pr.State == "OPEN" {
-		prBody, err := upsertCapped(pr.Body, m)
+	if mirror {
+		prBody, err := upsertCapped(pr.Body, prAuditManifest(m))
 		if err != nil {
 			return err
 		}
@@ -271,4 +291,31 @@ func writeManifest(ctx context.Context, gh *ghops.GH, issue ghops.Issue, pr *gho
 		}
 	}
 	return nil
+}
+
+// Compare the original snapshots, projecting only the issue side. An outgoing
+// review may add evidence, and ordinary CI or manual-CI receipts can differ.
+func checkProtectedReviewMirror(issue ghops.Issue, pr ghops.PR) error {
+	original, err := manifest.Parse(issue.Body)
+	if err != nil {
+		return fmt.Errorf("read issue #%d audit record: %w", issue.Number, err)
+	}
+	mirror, err := manifest.Parse(pr.Body)
+	if err != nil && !errors.Is(err, manifest.ErrNoManifest) {
+		return fmt.Errorf("cannot verify PR #%d audit mirror: %w", pr.Number, err)
+	}
+	if !slices.Equal(protectedReviewReceipts(prAuditManifest(original)), protectedReviewReceipts(mirror)) {
+		return fmt.Errorf("issue #%d and PR #%d disagree on protected review receipts; inspect both audit records before retrying", issue.Number, pr.Number)
+	}
+	return nil
+}
+
+func protectedReviewReceipts(m manifest.Manifest) []manifest.Verification {
+	var receipts []manifest.Verification
+	for _, v := range m.Verifications {
+		if reviewEvidenceNamePattern.MatchString(v.Name) || riskAcceptanceNamePattern.MatchString(v.Name) {
+			receipts = append(receipts, v)
+		}
+	}
+	return receipts
 }
