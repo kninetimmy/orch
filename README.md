@@ -439,6 +439,12 @@ all-host healthy result are not claimed.
 - **Every issue and PR carries an audit record.** The exact model, its execution profile, how the host delivered that profile, and the routing rationale are recorded on the issue and mirrored onto its pull request.
 - **Works with the CLI you already use.** Orch works with [Claude Code](adapters/claude/README.md), [Codex CLI](adapters/codex/README.md), and [OpenCode V2](adapters/opencode/README.md), so you keep working in the agent you already have.
 
+**Antigravity CLI, Assist only (#575).** Before #575 Orch had no agy adapter.
+The [workspace-local source adapter](adapters/agy/README.md) adds status
+inspection and hooks for native file writes. The three Delivery hosts above
+are unchanged; agy cannot run Delivery or write into its worktrees through
+these guarded tools.
+
 ---
 
 ## Day to day
@@ -1728,6 +1734,11 @@ tree in Assist and nothing denies it. Workaround: the host's own
 permission and approval prompts on shell commands are the only
 backstop; leave them on.
 
+With the #575 Assist-only adapter loaded, agy's `write_file` and `edit_file`
+also reach the guard. This does not cover agy's shell or other tools. See the
+[agy guide](adapters/agy/README.md#native-writes-and-limitations) for the
+missing-hook and Windows terminal limitations.
+
 **The guard cannot tell one role from another.** `orch guard` has a
 `--role` flag that would make a role mechanically read-only, but no
 adapter passes it. Claude Code and Codex CLI hook manifests run the
@@ -2356,6 +2367,7 @@ its own.
 | `internal/adaptertest/` | Shared cross-host parity-test layer consumed by the host adapters' tests |
 | `adapters/claude/`, `adapters/codex/` | Marketplace host-adapter artifacts: plugin manifests, hooks, skills, agent definitions, plus Claude Code's slash commands |
 | `adapters/opencode/` | npm-native OpenCode V2 adapter package (`@kninetimmy/orch-opencode`): server plugin, native agents, skills, tests, and deterministic private-server smoke; not a Codex marketplace artifact |
+| `adapters/agy/` | Opt-in, source-only Antigravity CLI workspace plugin and Windows live smoke; Assist only, not a Delivery adapter |
 | `ORCH-PRD.md` | Product requirements — source of truth for v1 |
 
 ### Design principles

@@ -32,9 +32,10 @@ import (
 // narrowing-only — they can only ever deny more, never grant. The empty
 // Role asserts nothing and falls through to the pure containment rule.
 type Request struct {
-	Paths []string
-	Role  manifest.Role
-	Issue int
+	Paths      []string
+	Role       manifest.Role
+	Issue      int
+	AssistOnly bool // never grant Delivery worktree writes to an Assist-only adapter
 }
 
 // Verdict is guard's answer for a Request. Path names the target the
@@ -114,6 +115,9 @@ func evaluate(req Request, f facts) Verdict {
 		return deny(f.path, "assist is read-only for repository files; ask for a Delivery plan")
 
 	case state.ModeDelivery:
+		if req.AssistOnly {
+			return deny(f.path, "this adapter supports Assist only; writes are blocked during Delivery")
+		}
 		// Row 9: a secret block stopped the run; it gates all agent writes.
 		if f.stopped != "" {
 			return deny(f.path, "run stopped: "+f.stopped)
