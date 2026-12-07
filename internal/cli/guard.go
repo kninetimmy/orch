@@ -14,14 +14,14 @@ import (
 
 // guardUsage is the one-line usage for the adapter plumbing surface,
 // mirroring runUsage.
-const guardUsage = "orch guard: usage: orch guard check [--role <role>] [--issue <n>] [--] <path>... | orch guard claude [--role <role>] [--issue <n>] (PreToolUse JSON on stdin) | orch guard codex [--role <role>] [--issue <n>] (PreToolUse JSON on stdin)"
+const guardUsage = "orch guard: usage: orch guard check [--role <role>] [--issue <n>] [--] <path>... | orch guard claude [--role <role>] [--issue <n>] (PreToolUse JSON on stdin) | orch guard codex [--role <role>] [--issue <n>] (PreToolUse JSON on stdin) | orch guard agy (PreToolUse JSON on stdin, Assist only)"
 
 // runGuard dispatches the pre-write enforcement verbs (PRD §23): `orch
 // guard check` (host-neutral argv), `orch guard claude` (Claude Code
-// PreToolUse JSON on stdin), and `orch guard codex` (Codex CLI
-// PreToolUse JSON on stdin). Host adapters call it from their own
-// PreToolUse hooks before every agent write; it is never invoked by a
-// human directly.
+// PreToolUse JSON on stdin), `orch guard codex` (Codex CLI
+// PreToolUse JSON on stdin), and `orch guard agy` (Antigravity CLI
+// PreToolUse JSON on stdin, Assist only). Host adapters call it from
+// their guarded write hooks, not as a human-facing command.
 func runGuard(env Env, args []string) error {
 	if len(args) == 0 {
 		return usageError(guardUsage)
@@ -33,6 +33,8 @@ func runGuard(env Env, args []string) error {
 		return guardClaude(env, args[1:])
 	case "codex":
 		return guardCodex(env, args[1:])
+	case "agy":
+		return guardAgy(env, args[1:])
 	default:
 		return usageError(guardUsage)
 	}

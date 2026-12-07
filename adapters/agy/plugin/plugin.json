@@ -1,0 +1,5 @@
+{
+  "name": "orch-assist",
+  "description": "Inspect Orch status and guard native Antigravity CLI writes in Assist.",
+  "version": "0.1.0"
+}

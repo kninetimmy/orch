@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "status": {
+      "command": "orch",
+      "args": ["mcp", "--repo", "REPLACE_WITH_ABSOLUTE_PRIMARY_CHECKOUT"],
+      "enabledTools": ["orch_run_status"],
+      "tools": {
+        "orch_run_status": { "eager": true }
+      }
+    }
+  }
+}

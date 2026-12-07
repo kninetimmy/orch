@@ -1,0 +1,15 @@
+{
+  "orch-assist": {
+    "PreToolUse": [
+      {
+        "matcher": "^(write_file|edit_file)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "orch guard agy"
+          }
+        ]
+      }
+    ]
+  }
+}
