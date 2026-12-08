@@ -109,9 +109,11 @@ binds the checkout, GitHub selector and repository ID at the plan gate and
 activation. Contract-3 runs remain inspectable, not executable with the new
 engine; finish with the original engine or abort and obtain fresh approval.
 The evidence-only review rules do not change.
-Named risks advance the approval contract from **4** to **5**, still with
-Review **4**. Older active runs remain inspectable, not executable with this
-engine. This fence applies to every lifecycle verb and resume, not just review.
+Named risks advanced the approval contract from **4** to **5**. The
+[material review rollout](../README.md#quickstart) moves it to **6**.
+Review stays **4** and this evidence-only path is unchanged. Older active runs
+remain inspectable, not executable with this engine. This fence applies to
+every lifecycle verb and resume, not just review.
 The optional review fields remain in state schema 6; manifest schema 5's
 generic verification format is unchanged. Contract-2 engines refuse contract-3
 runs before lifecycle saves could discard new fields/receipts. This engine

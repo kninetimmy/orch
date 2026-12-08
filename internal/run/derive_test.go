@@ -203,7 +203,7 @@ func TestIssueAcceptanceCriteriaFollowsRiskDomains(t *testing.T) {
 
 	risky := PlanIssue{
 		AcceptanceCriteria: []string{"one", "two"},
-		Facts:              PlanFacts{RiskDomains: []string{"data-integrity"}},
+		Facts:              PlanFacts{RiskDomains: []string{"data-integrity", "authorization"}},
 	}
 	got = issueAcceptanceCriteria(risky)
 	if len(got) != 3 {
@@ -249,16 +249,14 @@ func TestIssueAcceptanceCriteriaDoesNotMutatePlan(t *testing.T) {
 	}
 }
 
-// TestBlastRadiusCriterionStatesItsThreeDemands pins the criterion's
-// substance, not just its presence: internal/adaptertest holds both
-// hosts' shipped prose to these same clauses, so a reworded criterion
-// that dropped one would otherwise ship as a silently weaker standard.
-func TestBlastRadiusCriterionStatesItsThreeDemands(t *testing.T) {
+// Pin the materiality rule as well as the prescribed PR body evidence.
+// Adapter tests separately keep the shipped prose tied to the whole criterion.
+func TestBlastRadiusCriterionStatesMaterialityAndEvidence(t *testing.T) {
 	for _, clause := range []string{
 		"contributed by Orch because this issue declares a risk domain, not by the plan document",
-		"name every element of the structure this change touches and state, for each, whether the behavior it had before this change still holds",
-		"record a behavior this change removes as a before-and-after in the same document that stated the old behavior, rather than deleting that statement",
-		"where a restriction is attributed to one named symbol, establish whether it holds for that symbol alone or for every symbol of its kind, and say which",
+		"identify in the pull request body material changes to behavior users, operators or other callers rely on",
+		"including affected safety boundaries and recovery",
+		"Missing internal names, fixture entries or immaterial wording alone do not fail this criterion",
 	} {
 		if !strings.Contains(BlastRadiusCriterion, clause) {
 			t.Errorf("BlastRadiusCriterion does not state %q", clause)
@@ -287,7 +285,7 @@ func TestReviewJudgesTheContributedCriterion(t *testing.T) {
 		t.Errorf("err = %v, want it to name criterion 2", err)
 	}
 
-	unsatisfied := append(planOnly, CriterionJudgment{Criterion: 2, Judgment: JudgmentUnsatisfied, Reason: "no enumeration in the PR body"})
+	unsatisfied := append(planOnly, CriterionJudgment{Criterion: 2, Judgment: JudgmentUnsatisfied, Reason: "the PR body omits the changed recovery behavior"})
 	if err := checkJudgments(unsatisfied, VerdictApprove, criteria); !errors.Is(err, ErrBadRequest) {
 		t.Fatalf("err = %v, want ErrBadRequest refusing approve over an unsatisfied contributed criterion", err)
 	}

@@ -31,8 +31,10 @@ their original engine or abort and seek fresh approval; never replace content
 during an active run. Repair remains CLI-only; MCP does not expose later
 review/merge lifecycle operations, configuration application or evaluation execution.
 After #528, Review is **4** and approval/execution became **3**. After #534,
-approval/execution is **4**, Gate **4** and Activation **3**; all other schema
-numbers stay as above. Historical blast-radius tables in this guide describe
+approval/execution became **4**, Gate **4** and Activation **3**; all other schema
+numbers stay as above. Named risks then moved the contract to **5**, and the
+[material review rollout](../README.md#quickstart) moves it to **6** without
+changing wire schemas. Historical blast-radius tables in this guide describe
 their increments; the current target-binding delta is [below](#534-blast-radius-pr-body-ready).
 
 Orch MCP and native **`orch_memhub`** are separate surfaces. OpenCode's five

@@ -497,13 +497,9 @@ func TestBlastRadiusCriterionGuidance(t *testing.T) {
 // without its surrounding punctuation or em dashes, so a prose reflow
 // stays possible while deleting the statement fails.
 //
-// reviewerVerdictGroundsInstruction is the widened request-changes bar:
-// both earlier forms — "applies only when a finding blocks an acceptance
-// criterion" (issue #117) and "applies on exactly two grounds" (PR #147)
-// — left a severe defect touching no criterion reportable but
-// non-blocking, so a reviewer that found one filed it and approved. The
-// pin names a failing required test and a weakened security boundary
-// explicitly, since those are the two the enumeration used to exclude.
+// Earlier wording (#117, #147) left severe defects outside a named
+// criterion reportable but nonblocking. This pin keeps
+// the wider scope; the shared risk check pins the specific grounds.
 //
 // A pin catches deletion or rewording of the words, and nothing more: no
 // check here can observe whether a reviewer or Architect actually obeys
@@ -515,13 +511,13 @@ const reviewerAddedCodeNecessityGuidance = "Before you request a change that add
 const reviewerWrongCriterionHumanGuidance = "Mark it `wrong acceptance criterion` and state the rejected criterion and reason in the consolidated report so the Architect can surface the rejected criterion and reason to the human"
 const reviewerProxyEvidenceGuidance = "A criterion is also wrong when the only evidence available for it is a proxy for what it asked. A criterion requiring a check on how an LLM agent routes, what it decides, or how it behaves is the standing instance"
 const reviewerPerCriterionObservationGuidance = "Judge each acceptance criterion by number, one at a time. For each, state the specific observation that satisfies it"
-const reviewerVerdictGroundsInstruction = "is not confined to findings that block an acceptance criterion: a required test that fails, a security boundary the change weakens, and any defect of comparable severity are each grounds on their own, even when no acceptance criterion names the area they sit in"
+const reviewerVerdictGroundsInstruction = "These grounds are not confined to areas named in the criteria"
 const reviewJudgmentsGuidance = "`judgments` is required and carries exactly one entry per acceptance criterion the issue holds"
 const reviewApproveRequiresAllSatisfied = "A `verdict` of `approve` is accepted only when every criterion is judged `satisfied`"
 const wrongCriterionInReviewCallGuidance = "A criterion judged `wrong` is the needs-human outcome, and this one `orch run review` call makes it"
 const wrongCriterionNoSecondVerbGuidance = "do not call `orch run escalate` for it and do not resume the executor"
 const wrongCriterionHumanGuidance = "surface the rejected criterion and reason to the human"
-const codeFindingFixCycleGuidance = "A `request-changes` based on a code finding resumes the same executor with `followup_task` in the **same worktree** on the same branch: it fixes and pushes, then a **fresh** reviewer is dispatched"
+const codeFindingFixCycleGuidance = "When a `request-changes` requires a code fix, resume the same executor with `followup_task` in the **same worktree** on the same branch: it fixes and pushes, then a **fresh** reviewer is dispatched"
 
 // removedWrongCriterionEscalationGuidance is the instruction the v2
 // review verb made false: it told the Architect to record the review and
