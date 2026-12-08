@@ -73,8 +73,10 @@ An issue that declares a risk domain gets one contributed criterion, last in
 the list; judge it like the others. Before contract 6, it required an inventory
 of every touched element and whether its prior behavior held, a before-and-after
 in the document that stated any removed behavior, and checking whether a named
-restriction applied to one symbol or every symbol of its kind. Judge the
-wording actually approved for the run. For new plans it reads:
+restriction applied to one symbol or every symbol of its kind. The inventory
+had to cover effects beyond the plan; listing only items already named by other
+criteria was not enough. Judge the wording actually approved for the run. For
+new plans it reads:
 
 Blast radius (contributed by Orch because this issue declares a risk domain,
 not by the plan document): identify in the pull request body material changes
