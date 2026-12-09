@@ -342,17 +342,11 @@ func TestAgentFrontmatter(t *testing.T) {
 // the two prose anchors the reviewer agents' "## Report" section must
 // carry: the finding stage is about coverage, not a severity filter,
 // and the approve/request-changes verdict is a separate judgment whose
-// grounds are not closed over the acceptance criteria. The verdict
-// anchor names a failing required test and a weakened security boundary
-// explicitly, because both earlier forms — "applies only when a finding
-// blocks an acceptance criterion" (issue #117) and "applies on exactly
-// two grounds" (PR #147) — left a severe defect touching no criterion
-// reportable but non-blocking, so a reviewer that found one filed it and
-// approved. Neither anchor includes the backtick-quoted
-// `request-changes` token itself, so a formatting change around that
-// token doesn't make this check brittle.
+// grounds are not closed over the acceptance criteria. Earlier wording
+// left severe defects outside a named criterion reportable but nonblocking
+// (#117, #147). The shared risk check pins the specific grounds.
 const reviewerCoverageInstruction = "this stage is about coverage, not filtering"
-const reviewerVerdictGroundsInstruction = "is not confined to findings that block an acceptance criterion: a required test that fails, a security boundary the change weakens, and any defect of comparable severity are each grounds on their own, even when no acceptance criterion names the area they sit in"
+const reviewerVerdictGroundsInstruction = "These grounds are not confined to areas named in the criteria"
 
 // TestReviewerReportsCoverageAndVerdictGrounds checks the two reviewer
 // agent files directly by stem, not via agentRoster: agentRoster is a
@@ -759,7 +753,7 @@ const reviewApproveRequiresAllSatisfied = "A `verdict` of `approve` is accepted 
 const wrongCriterionInReviewCallGuidance = "A criterion judged `wrong` is the needs-human outcome, and this one `orch run review` call makes it"
 const wrongCriterionNoSecondVerbGuidance = "do not call `orch run escalate` for it and do not resume the executor"
 const wrongCriterionHumanGuidance = "surface the rejected criterion and reason to the human"
-const codeFindingFixCycleGuidance = "A `request-changes` based on a code finding resumes the same executor in the **same worktree** on the same branch: it fixes and pushes, then a **fresh** reviewer is spawned"
+const codeFindingFixCycleGuidance = "When a `request-changes` requires a code fix, resume the same executor in the **same worktree** on the same branch: it fixes and pushes, then a **fresh** reviewer is spawned"
 
 // removedWrongCriterionEscalationGuidance is the instruction the v2
 // review verb made false: it told the Architect to record the review and

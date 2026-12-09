@@ -175,6 +175,37 @@ func TestEvidenceOnlyReviewAndSameHeadRecovery(t *testing.T) {
 	}
 }
 
+func TestRecordOnlyCorrectionCanBeReviewedAtUnchangedHead(t *testing.T) {
+	issue := twoCriteriaIssue(state.PhaseInReview)
+	issue.AcceptanceCriteria[1] = BlastRadiusCriterion
+	root := setupDeliveryRepo(t, "r1", []state.Issue{issue})
+	m := baseManifest()
+	m.AcceptanceCriteria = issue.AcceptanceCriteria
+	body, err := manifest.Upsert("", m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := evidenceReview(VerdictRequestChanges, JudgmentUnsatisfied)
+	req.Judgments[1].Reason = "PR body omits the changed recovery procedure."
+	body = recordEvidenceReview(t, root, body, req)
+	first := findVerification(t, body, "review-cycle-1")
+
+	const correction = "Recovery now requires re-planning without losing recorded decisions.\n\n"
+	req = evidenceReview(VerdictApprove, JudgmentSatisfied)
+	req.Judgments[1].Reason = "Corrected PR prose explains the changed recovery."
+	res, script := runVerbScript(t, root, Review, string(requestBytes(t, req)),
+		ghAuth(), readinessPRCall(t, issue, readinessHead, "OPEN", correction+body),
+		ghIssueViewCall(t, 1, "OPEN", body), ghSetIssueBodyCall(1), ghSetPRBodyCall(10))
+	if res.Verdict != VerdictApprove || res.ReviewCycles != 2 {
+		t.Fatalf("same-head review = %+v", res)
+	}
+	if prBody := script.StdinAt(4); !strings.HasPrefix(prBody, correction) ||
+		findVerification(t, prBody, "review-cycle-1") != first ||
+		findVerification(t, prBody, "review-cycle-2").CommitOID != readinessHead {
+		t.Fatal("same-head review lost the correction, earlier cycle, or head binding")
+	}
+}
+
 func TestEvidenceRecoveryPartialAuditWriteCannotDischargeRequest(t *testing.T) {
 	for _, target := range []string{"issue", "PR"} {
 		t.Run(target, func(t *testing.T) {

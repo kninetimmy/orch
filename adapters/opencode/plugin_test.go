@@ -281,7 +281,7 @@ func TestDeliverySkillHasReviewJudgmentContract(t *testing.T) {
 		"A criterion judged `wrong` is the needs-human outcome, and this one `orch run review` call makes it",
 		"do not call `orch run escalate` for it and do not resume the executor",
 		"surface the rejected criterion and reason to the human",
-		"dispatches a fresh implementation subagent through OpenCode's `subagent` tool into the **same worktree** on the same branch",
+		"When a `request-changes` requires a code fix, dispatch a fresh implementation subagent through OpenCode's `subagent` tool into the **same worktree** on the same branch",
 	} {
 		if !strings.Contains(content, adaptertest.NormalizeWhitespace(phrase)) {
 			t.Errorf("%s does not contain review-contract guidance %q", deliverySkillPath, phrase)
@@ -303,7 +303,7 @@ func TestReviewersHaveMatureReviewContract(t *testing.T) {
 			"A criterion is also wrong when the only evidence available for it is a proxy for what it asked. A criterion requiring a check on how an LLM agent routes, what it decides, or how it behaves is the standing instance",
 			"Judge each acceptance criterion by number, one at a time. For each, state the specific observation that satisfies it",
 			"this stage is about coverage, not filtering",
-			"is not confined to findings that block an acceptance criterion: a required test that fails, a security boundary the change weakens, and any defect of comparable severity are each grounds on their own, even when no acceptance criterion names the area they sit in",
+			"These grounds are not confined to areas named in the criteria",
 		} {
 			if !strings.Contains(content, adaptertest.NormalizeWhitespace(phrase)) {
 				t.Errorf("%s: missing reviewer guidance %q", stem, phrase)

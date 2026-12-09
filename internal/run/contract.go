@@ -20,7 +20,9 @@ import (
 // ID) at plan/activation.
 // v5 binds named review risks and their human merge gate; v4 engines
 // must never execute a run whose risk gate they cannot enforce.
-const ContractVersion = 5
+// v6 binds the material blast-radius criterion. Older approved criteria and
+// reviews are not reinterpreted by this engine.
+const ContractVersion = 6
 
 // ExecutionConfig is the effective configuration approved for this run.
 // All six profiles are bound, including routes available to later escalation.

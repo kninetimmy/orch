@@ -294,7 +294,7 @@ incompatible in both directions despite retaining state schema 6. That
 checkpoint used Gate 3, Activation 2 and Review 3. #528 then moved Review to 4
 and approval/execution to 3.
 
-**After #534**, current source uses approval/execution contract **4** and these
+**After #534**, the source used approval/execution contract **4** and these
 manual wire versions: Gate **4**, Status **4**, Activation **3**, Dispatch **4**,
 Review **4**, Escalate **2**, Block **2**, Resume **2**, Resolve Block **1** and
 Repair **1**. State schema 6, metrics document schema 2 and SDK/util/protocol
@@ -332,6 +332,19 @@ frontmatter are also stale. When definitions and effective profiles are
 unchanged, later upgrades need no re-render; doctor and activation still refuse
 stale definitions. Release and adapter labels describe compatibility; source
 revision and build identity identify the code that was built.
+
+**Material review rollout (#577).** Contract **5** retained the earlier
+requirement to inventory every touched element. Contract **6** instead asks
+the PR to describe material changes to behavior users, operators or callers
+rely on, including affected safety boundaries and recovery. Only risk-domain
+issues get this criterion. Named-risk enforcement, required checks, and state
+and wire schemas are unchanged.
+
+Use the original engine and matching adapters and reviewer definitions to
+finish an active run, or abort and seek fresh approval. Do not rewrite its
+criteria or recorded reviews. When upgrading to contract 6 in Assist, run
+`orch render-agents` in each project to pick up the new reviewer instructions,
+then gate and approve new plans with the matching engine and adapters.
 
 Update compatible engine and configured adapter content together while the
 repository is in Assist; include compatible Memhub for OpenCode native child

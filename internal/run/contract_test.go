@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -332,9 +333,13 @@ func TestContractOneRunRemainsInspectionOnly(t *testing.T) {
 }
 
 func TestPreviousContractsRemainInspectionOnly(t *testing.T) {
-	for _, version := range []int{3, 4} {
+	for _, version := range []int{3, 4, 5} {
 		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
-			root := setupDeliveryRepo(t, "r1", []state.Issue{fixtureIssue("a", 1, state.PhaseWorktreeReady)})
+			issue := fixtureIssue("a", 1, state.PhaseInReview)
+			issue.AcceptanceCriteria = append(issue.AcceptanceCriteria, preMaterialBlastRadiusCriterion)
+			issue.ReviewCycles = 1
+			issue.LastReviewVerdict = VerdictRequestChanges
+			root := setupDeliveryRepo(t, "r1", []state.Issue{issue})
 			st := loadRun(t, root)
 			st.Run.Plan.ContractVersion = version
 			if err := state.Save(root, st); err != nil {
@@ -346,7 +351,11 @@ func TestPreviousContractsRemainInspectionOnly(t *testing.T) {
 			if err != nil || doc.Run.Plan.ContractVersion != version {
 				t.Fatalf("prior contract inspection = %+v, %v", doc, err)
 			}
-			if _, err := loadVerb(env, 1, []state.Phase{state.PhaseWorktreeReady}, false); !errors.Is(err, ErrBadApproval) {
+			if got := doc.Run.Issues[0]; !slices.Equal(got.AcceptanceCriteria, issue.AcceptanceCriteria) ||
+				got.LastReviewVerdict != issue.LastReviewVerdict || got.ReviewCycles != issue.ReviewCycles {
+				t.Fatalf("inspection changed previously approved work or its review: %+v", got)
+			}
+			if _, err := loadVerb(env, 1, []state.Phase{state.PhaseInReview}, false); !errors.Is(err, ErrBadApproval) {
 				t.Fatalf("prior contract lifecycle: %v", err)
 			}
 			if _, err := resumeLoad(env); !errors.Is(err, ErrBadApproval) {

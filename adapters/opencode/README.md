@@ -23,6 +23,8 @@ approval/execution to 3. After #534, Gate 4 and Activation 3 use approval/execut
 contract 4; the remaining schemas above are unchanged. Named-risk acceptance
 then moves the approval/execution contract to 5 without changing those wire
 versions; see the [named-risk merge gate](../../docs/named-review-risk.md).
+The [material review rollout](../../README.md#quickstart) moves the contract
+to 6 for new approvals, again without changing wire versions.
 As with repair's contract-1 refusal, finish older runs with original content or abort and obtain
 fresh approval. Do not replace the engine/adapter mid-run.
 Native child reads require lookup-context **schema 2** and a Memhub build with

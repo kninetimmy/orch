@@ -143,27 +143,24 @@ it: if the honest answer is a proxy, write the criterion against
 something the repository can actually produce evidence for, or leave it
 out of the plan.
 
-When an issue declares at least one entry in `facts.risk_domains`, the
-engine contributes one further acceptance criterion of its own. The
-`GateDoc`, the created issue body, the audit record, and
-`DispatchResult.acceptance_criteria` all carry it, so a risk-domain
-issue's criteria list is one entry longer than the list your `PlanDoc`
-submitted and the contributed entry is always last. Do not write it into
-the `PlanDoc` yourself — a plan that lists it too carries it twice and
-costs a second judgment saying the same thing. It reads: Blast radius
-(contributed by Orch because this issue declares a risk domain, not by
-the plan document): name every element of the structure this change
-touches and state, for each, whether the behavior it had before this
-change still holds; record a behavior this change removes as a
-before-and-after in the same document that stated the old behavior,
-rather than deleting that statement; and where a restriction is
-attributed to one named symbol, establish whether it holds for that
-symbol alone or for every symbol of its kind, and say which. What
-settles it is an enumeration in the pull request body naming each
-element the change touched and its before-and-after; passing tests do
-not settle it. Present it at the plan gate as part of the issue's
-criteria, exactly like the ones you wrote — it is part of the standard
-the human is approving.
+The engine appends one acceptance criterion to an issue with any
+`facts.risk_domains`, and none otherwise. The `GateDoc`, created issue body,
+audit record, and `DispatchResult.acceptance_criteria` carry it last. Present
+it with the other criteria at the plan gate; do not duplicate it in `PlanDoc`.
+
+Before contract 6, it required an inventory of every touched element and
+whether its prior behavior held, in-place before-and-after for removed behavior,
+and checking whether a named restriction applied to one symbol or every symbol
+of its kind.
+For new plans it reads:
+
+Blast radius (contributed by Orch because this issue declares a risk domain,
+not by the plan document): identify in the pull request body material changes
+to behavior users, operators or other callers rely on, including affected
+safety boundaries and recovery. Missing internal names, fixture entries or
+immaterial wording alone do not fail this criterion.
+
+Passing tests alone do not settle this criterion.
 
 Plan text must never reference machine-local or gitignored paths such
 as `.memhub/`, `.orchestrator/state.json`, or
@@ -288,12 +285,14 @@ matching engine and adapter versions and obtain fresh approval. Expect
 `ActivationResult` schema 3.
 
 Before state v6, v5 recorded the contract version and effective execution digest. State v6 retains them and adds block causes and resolution history; v4/v5 remain inspectable, but lifecycle verbs and resume refuse to hot-migrate them: finish using the original engine, or abort and re-plan. Effective configuration drift, including local overrides without a revision change, also requires restoring the approved settings or aborting and re-planning. This restriction applies to every lifecycle verb and resume; engine-authorized issue escalation within the approved profiles remains supported.
-Before named risks, approval contract v4 bound the checkout/GitHub target and
-fenced out older approval policy. Approval-contract v5 also refuses older approvals
-for every lifecycle verb and resume, even with state v6: it requires an engine
-that can enforce the named-risk gate. Check `GateDoc.execution.version` is 5
-before approval; an older engine or mismatched adapter cannot run this contract.
-Inspection and explicit abort remain available.
+Approval contract v4 bound the checkout and GitHub target; v5 added the
+named-risk gate. Approval-contract v6 also refuses older approvals for
+lifecycle verbs and resume, even with state v6. Check `GateDoc.execution.version`
+is 6 before approval: v6 changes the contributed criterion for new approvals,
+not state or wire schemas.
+Inspection and explicit abort remain available. Finish an active run with
+its original engine and matching adapters, or abort and seek fresh approval.
+Keep its approved criteria and recorded reviews as written.
 
 `approved_by` = `git config
 user.name`, falling back to `"human"`. `approved_at` = current time as
@@ -486,13 +485,25 @@ parent-session usage.
    Transcribe the reviewer's per-criterion calls, never your own reading of its
    summary.
 
-   Apply that blocker bar when separating advisory findings from verdict
-   grounds. With approved criteria and required checks satisfied and security
-   rules intact, carry advisory residual risk forward without expanding scope
-   or another fix cycle. Reopen an accepted or materially addressed tradeoff
-   only with new evidence that changes the assessment. Preserve the independent
-   reviewer's verdict and judgments; if its rationale needs clarification, ask
-   that reviewer rather than silently rewriting its verdict.
+   Separate blockers from advisories. A blocker needs an unmet approved
+   requirement, a failing required check, a materially false assurance, a
+   weakened security boundary, or a credible risk of serious loss. For a
+   risk-based blocker, ask for the concrete trigger in the supported
+   environment, who or what is affected, plausible impact and recoverability.
+   Safe retries and unsupported configurations are advisory unless a blocking
+   ground applies. Carry advisories forward without expanding scope or another
+   fix cycle. Reopen an accepted or materially addressed tradeoff only with new
+   evidence that changes the assessment. Preserve the independent reviewer's
+   verdict and judgments; if its rationale needs clarification, ask that
+   reviewer rather than silently rewriting its verdict.
+
+   Before another fix dispatch, get the smallest relevant evidence if a
+   material trigger is uncertain. Ask the human for a scope decision before
+   adding support for a new environment; re-plan and seek fresh approval if
+   scope changes. A record-only correction needs no implementation pass: have
+   a fresh routed reviewer check the corrected PR
+   prose or caller evidence at the unchanged live head. Record the new review
+   normally; required checks and authorization gates still apply.
 
    For an otherwise approving review, transcribe one `residual_risk` only
    if the routed reviewer explicitly named it for human acceptance:
@@ -507,7 +518,7 @@ parent-session usage.
    to make — do not call `orch run escalate` for it and do not resume
    the executor. Instead surface the rejected criterion and reason to
    the human, together with the returned `blocked_reason`, and stop
-   working the issue. A `request-changes` based on a code finding dispatches a
+   working the issue. When a `request-changes` requires a code fix, dispatch a
    fresh implementation subagent through OpenCode's `subagent` tool into the
    **same worktree** on the same branch: it fixes and pushes, then a **fresh**
    reviewer is dispatched (step 4) and `orch run review` is called again.
@@ -528,11 +539,11 @@ parent-session usage.
    independent review. Attribution is not authentication; the engine validates
    structure/head/freshness, never executes supplied command text. Neither CI,
    human merge gates nor any role's existing permissions are waived.
-   At #528, Review v3/v4 or approval-contract v2/v3 mismatches failed explicitly.
-   At #534 the execution requirement became contract v4; named risks advance
-   it to v5, with Review still v4. On mismatch, preserve the run and use its
-   original engine, or abort and obtain fresh plan approval. Never migrate an
-   active run or replace its installed engine to continue it.
+   At #528, Review v3/v4 or approval-contract v2/v3 mismatches failed
+   explicitly. #534 added contract v4, named risks v5, and the material
+   criterion v6; Review stays v4. On mismatch, use the original engine and
+   matching adapters or abort and seek fresh approval. Never migrate an active
+   run or replace its installed engine to continue it.
 
    `orch run pr-open` is not reachable a second time, so
    `verifications` is optional and takes pr-open's input shape — use

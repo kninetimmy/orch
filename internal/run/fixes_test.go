@@ -24,6 +24,10 @@ const (
 	preFixesTwoIssueGateDigest = "sha256:d56dadabb150868bf8e93203029a220fc457bf7f0cf33c3fca5d957e46112e84"
 )
 
+// The v1 digest fixture must keep the inventory criterion that predated
+// contract 6, not the material criterion used by the current gate.
+const preMaterialBlastRadiusCriterion = "Blast radius (contributed by Orch because this issue declares a risk domain, not by the plan document): name every element of the structure this change touches and state, for each, whether the behavior it had before this change still holds; record a behavior this change removes as a before-and-after in the same document that stated the old behavior, rather than deleting that statement; and where a restriction is attributed to one named symbol, establish whether it holds for that symbol alone or for every symbol of its kind, and say which."
+
 func TestGateDigestUnchangedForAPlanListingNoFixes(t *testing.T) {
 	root := setupRepo(t, testConfigTOML)
 	cfg, err := config.Load(root)
@@ -40,6 +44,13 @@ func TestGateDigestUnchangedForAPlanListingNoFixes(t *testing.T) {
 			t.Fatal(err)
 		}
 		legacy.Execution.Version = 1
+		legacy.Execution.BlastRadiusCriterion = preMaterialBlastRadiusCriterion
+		for i, issue := range legacy.Plan.Issues {
+			if len(issue.Facts.RiskDomains) > 0 {
+				criteria := legacy.Issues[i].AcceptanceCriteria
+				criteria[len(criteria)-1] = preMaterialBlastRadiusCriterion
+			}
+		}
 		digest, err := contentDigest(struct {
 			Plan      *PlanDoc        `json:"plan"`
 			Execution ExecutionConfig `json:"execution"`

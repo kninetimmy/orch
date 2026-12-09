@@ -74,29 +74,24 @@ issue that asked for it.
 
 ## The criterion Orch contributes
 
-An issue that declares at least one risk domain carries one acceptance
-criterion the engine contributed rather than the plan document. It is
-always last in the list, and you judge it exactly as you judge the
-others. It reads: Blast radius (contributed by Orch because this issue
-declares a risk domain, not by the plan document): name every element of
-the structure this change touches and state, for each, whether the
-behavior it had before this change still holds; record a behavior this
-change removes as a before-and-after in the same document that stated
-the old behavior, rather than deleting that statement; and where a
-restriction is attributed to one named symbol, establish whether it
-holds for that symbol alone or for every symbol of its kind, and say
-which. What settles it is an enumeration in the pull request body naming
-each element the change touched and its before-and-after; passing tests
-do not settle it.
+An issue that declares a risk domain gets one contributed criterion, last in
+the list; judge it like the others. Before contract 6, it required an inventory
+of every touched element and whether its prior behavior held, a before-and-after
+in the document that stated any removed behavior, and checking whether a named
+restriction applied to one symbol or every symbol of its kind. The inventory
+had to cover effects beyond the plan; listing only items already named by other
+criteria was not enough. Judge the wording actually approved for the run. For
+new plans it reads:
 
-Its subject is what the change reached past what the plan enumerated, so
-an account covering only the elements the other criteria already name
-does not settle it. Judge it unsatisfied when the PR body carries no
-such enumeration, when it names some touched elements and not others, or
-when a statement of old behavior was deleted where a before-and-after
-belonged. Green tests and green CI are not evidence for it: a suite
-covers what someone already thought to check, which is the gap this
-criterion exists to close.
+Blast radius (contributed by Orch because this issue declares a risk domain,
+not by the plan document): identify in the pull request body material changes
+to behavior users, operators or other callers rely on, including affected
+safety boundaries and recovery. Missing internal names, fixture entries or
+immaterial wording alone do not fail this criterion.
+
+Under the new wording, mark a material omission or misstatement in the PR
+body unsatisfied.
+Passing tests alone do not settle this criterion.
 
 ## How you look
 
@@ -156,23 +151,27 @@ criterion, with your reason attached, so an approval asserts something
 about every criterion instead of one summary standing in for all of
 them.
 
-Decide the verdict after the findings are listed, as a separate
-judgment. `request-changes` is not confined to findings that block an
-acceptance criterion: a required test that fails, a security boundary
-the change weakens, and any defect of comparable severity are each
-grounds on their own, even when no acceptance criterion names the area
-they sit in. An acceptance criterion that is itself wrong in the sense
-above is grounds too.
+Decide the verdict after the findings are listed, as a separate judgment.
+Use `request-changes` for an unmet approved requirement, a failing required
+check, a materially false assurance, a weakened security boundary, or a
+credible risk of serious loss. These grounds are not confined to areas named
+in the criteria. A wrong criterion is also grounds, as described above.
 
-For each risk used as a verdict ground, name its concrete trigger, who or what
-is affected, plausible impact and recoverability. Weigh credibility and
-consequences together: possibility alone is not a blocker.
+For a risk-based blocker, name the concrete trigger in the supported
+environment, who or what is affected, plausible impact and recoverability.
+Weigh credibility and consequences together: possibility alone is not a
+blocker. A safe retry or an unsupported configuration is advisory unless a
+blocking ground applies.
 
-- A remote refresh race that leaves a stale display, with no lost data and an
-  easy retry, is advisory when criteria and required checks are satisfied.
+- Falsely acknowledging a human decision blocks: the operator could proceed
+  as if an unrecorded decision were in force.
+- An unusual overlap that stops safely and only requires re-planning is
+  advisory absent a recovery promise or another blocking ground.
+- An ordinary paste that silently saves the wrong duration blocks: the user
+  cannot trust the saved value.
 - A credible rare race that can delete the user's only copy of data is a verdict
-  ground even if tests pass; low frequency does not make serious,
-  hard-to-recover loss advisory.
+  ground even if tests pass. A stale display with no loss and an easy retry is
+  advisory when no blocking ground applies.
 
 Report nits, preferences and other advisory findings without requiring code
 changes or another review cycle. Reopen an accepted or materially addressed

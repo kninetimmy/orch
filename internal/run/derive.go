@@ -126,23 +126,12 @@ func deriveRisk(i PlanIssue) ghops.Risk {
 	return ghops.RiskStandard
 }
 
-// BlastRadiusCriterion is the one acceptance criterion the engine
-// contributes itself, appended to every plan issue that declares a risk
-// domain (issueAcceptanceCriteria). A plan document's criteria are the
-// whole standard the executor optimizes against and the reviewer is
-// measured against — checkJudgments requires one judgment per criterion
-// and refuses an approve verdict over any unsatisfied one — so a
-// preservation clause naming one thing to protect protects that one
-// thing and nothing adjacent to it. This criterion is what puts
-// "account for what the change actually touched" into that standard
-// rather than leaving it to what the planner happened to enumerate.
-//
-// It is a package-level constant, not prose duplicated per call site,
-// because internal/adaptertest pins both hosts' delivery skills and all
-// four shipped reviewer definitions against this exact text: the
-// engine's demand and the shipped instructions describing it cannot
-// drift apart without failing a test.
-const BlastRadiusCriterion = "Blast radius (contributed by Orch because this issue declares a risk domain, not by the plan document): name every element of the structure this change touches and state, for each, whether the behavior it had before this change still holds; record a behavior this change removes as a before-and-after in the same document that stated the old behavior, rather than deleting that statement; and where a restriction is attributed to one named symbol, establish whether it holds for that symbol alone or for every symbol of its kind, and say which."
+// BlastRadiusCriterion is appended to every plan issue with a risk domain.
+// Before contract 6 it required an inventory of every touched element,
+// in-place before/after for removed behavior, and one-symbol vs all-of-kind
+// scope for named restrictions. It now requires material behavior changes.
+// internal/adaptertest pins the shipped guidance to this exact text.
+const BlastRadiusCriterion = "Blast radius (contributed by Orch because this issue declares a risk domain, not by the plan document): identify in the pull request body material changes to behavior users, operators or other callers rely on, including affected safety boundaries and recovery. Missing internal names, fixture entries or immaterial wording alone do not fail this criterion."
 
 // issueAcceptanceCriteria is one issue's full approved criteria list:
 // the plan document's entries, plus BlastRadiusCriterion last when the

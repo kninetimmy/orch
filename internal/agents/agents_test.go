@@ -85,6 +85,35 @@ func defaultOpenCodeHost() *config.Host {
 	}}
 }
 
+func TestRenderedReviewerMaterialityGuidance(t *testing.T) {
+	for _, tc := range []struct {
+		host string
+		cfg  *config.Host
+	}{
+		{"claude", defaultClaudeHost()},
+		{"codex", defaultCodexHost()},
+		{"opencode", defaultOpenCodeHost()},
+	} {
+		t.Run(tc.host, func(t *testing.T) {
+			files, err := agents.Render(tc.host, tc.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checked := 0
+			for _, file := range files {
+				switch stem(file) {
+				case "orch-reviewer", "orch-reviewer-safe":
+					adaptertest.CheckReviewerRiskGuidance(t, file.Path, string(file.Content))
+					checked++
+				}
+			}
+			if checked != 2 {
+				t.Fatalf("checked %d rendered reviewer definitions, want both profiles", checked)
+			}
+		})
+	}
+}
+
 func TestRenderOpenCodeWithoutVariantUsesBareModel(t *testing.T) {
 	h := defaultOpenCodeHost()
 	h.Roles.Scout.Model = "lmstudio/google/gemma-4-26b-a4b"
